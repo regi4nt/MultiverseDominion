@@ -29,6 +29,7 @@ var message_label: Label
 var shop_box: VBoxContainer
 var lineup_legend: Label  # "[Recommended]" key, shown only when the Support slots of the Lineup tab are filled
 var bench_grid: GridContainer
+var side_cols: Array[Control] = []  # the two side columns: their width is frozen at the preparation width while the fight runs (the board must not move)
 var bench_gap: Control  # holds the bench row's height while the bench is hidden in battle, so the board keeps its size
 var sel_label: Label
 var sell_btn: Button
@@ -199,13 +200,14 @@ func _build_ui() -> void:
 	arc.add_child(grid)
 
 	var right := VBoxContainer.new()
-	right.custom_minimum_size = Vector2(230, 0)
+	right.custom_minimum_size = Vector2(260, 0)  # wide enough for the fight panel too (4 speed buttons), so this column keeps its width in both phases
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 6)
 	root.add_child(right)
 	# Sides swapped: the `right` column is shown on the LEFT and the `left` column on the RIGHT (order: right | board | left).
 	root.move_child(right, 0)
 	root.move_child(left, root.get_child_count() - 1)
+	side_cols = [left, right]
 	var head := HBoxContainer.new()
 	left.add_child(head)
 	status_label = UiTheme.make_label("", 15, UiTheme.COL_GOLD)  # 15 px so both prep lines fit the narrow column at 16:9 and 4:3
@@ -953,9 +955,12 @@ func _on_start_battle() -> void:
 		prep.to_side_cfg(champion_id, hand, commander_star, _own_monster_id(), _own_monster_star()), enemy_cfg]})
 	phase = "battle"
 	_set_tip(TutorialGuide.BATTLE["fight"])
+	bench_gap.custom_minimum_size = bench_grid.get_combined_minimum_size()  # keep the bench row's space: the board must not grow ("zoom") or move when the fight starts
+	for col in side_cols:  # and keep the columns' width (measured while the preparation panels are still shown)
+		col.set_meta("prep_min_x", col.custom_minimum_size.x)
+		col.custom_minimum_size.x = maxf(col.custom_minimum_size.x, col.get_combined_minimum_size().x)
 	prep_panel.visible = false
 	prep_left.visible = false
-	bench_gap.custom_minimum_size.y = bench_grid.get_combined_minimum_size().y  # keep the bench row's space: the board must not grow ("zoom") when the fight starts
 	bench_gap.visible = true
 	bench_grid.visible = false
 	prep_actions.visible = false
@@ -1443,6 +1448,9 @@ func _next_round() -> void:
 	battle_left.visible = false
 	prep_panel.visible = true
 	prep_left.visible = true
+	for col in side_cols:
+		if col.has_meta("prep_min_x"):
+			col.custom_minimum_size.x = float(col.get_meta("prep_min_x"))
 	bench_gap.visible = false
 	bench_grid.visible = true
 	prep_actions.visible = true
