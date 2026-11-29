@@ -113,6 +113,15 @@ jobs:
       - name: Export debug AAB (Gradle build; proves the Play Store pipeline works)
         run: godot --headless --path . --export-debug "Android AAB (Play Store)" build/MultiverseDominion-debug.aab
 
+      # Godot has no checkbox for REQUEST_INSTALL_PACKAGES (it is a custom permission in export_presets.cfg). Without it the game is missing
+      # from Android's "Install unknown apps" list and the in-app update cannot be installed, so fail the build if it is not in the APK.
+      - name: Check that the APK declares REQUEST_INSTALL_PACKAGES
+        run: |
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort | tail -1)
+          if [ -z "$AAPT2" ]; then echo "aapt2 not found: skipping the permission check"; exit 0; fi
+          "$AAPT2" dump permissions build/MultiverseDominion-debug.apk | tee /tmp/perms.txt
+          grep -q "android.permission.REQUEST_INSTALL_PACKAGES" /tmp/perms.txt
+
       # Signed release builds. Add these repository secrets (Settings -> Secrets and variables -> Actions):
       #   RELEASE_KEYSTORE_BASE64    base64 of your upload keystore    (base64 -w0 upload.keystore)
       #   RELEASE_KEYSTORE_USER      key alias
