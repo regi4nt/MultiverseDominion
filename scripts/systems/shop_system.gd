@@ -642,6 +642,10 @@ static func gamble(game: String, choice: String, bet: int, rng: RandomNumberGene
 	if res["error"] != "":
 		return res
 	res = gamble_round(game, choice, bet, rng)
+	if bool(res["win"]):
+		EventHub.track("gamble_wins")  # achievements
+	if String(res["detail"].get("kind", "")) == "jackpot":
+		EventHub.track("jackpots")
 	if int(res["payout"]) > 0:
 		SaveManager.add_currency("chips", int(res["payout"]))
 	SaveManager.save_game()

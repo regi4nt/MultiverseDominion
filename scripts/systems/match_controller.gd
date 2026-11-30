@@ -173,6 +173,7 @@ func setup(cfg: Dictionary) -> void:
 	if team_mode:
 		_log("2vs2: Team A (%s) against Team B (%s). Allies pay no rent to each other." % [_team_names(0), _team_names(1)])
 	_apply_random_map(true)
+	_apply_title_buff(true)
 	if WorldMods.modifier_name != "":
 		_log("World modifier - %s: %s" % [WorldMods.modifier_name, continent["modifier"].get("description", "")])
 
@@ -188,6 +189,22 @@ func _all_faction_ids() -> Array:
 	return out
 
 
+## Worn achievement title (TitleSystem): Reroll Tokens at the start of a new match for the human seat (gold buffs are applied
+## in _make_player / _give_start_bonus). The tutorial and all-AI matches get nothing.
+func _apply_title_buff(fresh: bool) -> void:
+	var d := TitleSystem.equipped_def()
+	if d.is_empty() or tutorial or not human_present:
+		return
+	var tokens := TitleSystem.buff_value("start_tokens")
+	for p in players:
+		if not _is_human(p):
+			continue
+		if fresh and tokens > 0:
+			p.reroll_tokens += tokens
+		if fresh:
+			_log("Title - %s: %s." % [String(d["title"]), TitleSystem.buff_text(d["buff"])])
+
+
 ## In-game bonus of the random map, for the human seat only (never the AI).
 func random_ingame() -> Dictionary:
 	if not random_map:
@@ -197,6 +214,12 @@ func random_ingame() -> Dictionary:
 
 func _is_human(p: PlayerState) -> bool:
 	return human_present and not p.is_ai
+
+
+## Lifetime counters for the achievements (EventHub.track): only the human seat counts, never the tutorial or an AI.
+func _track_human(p: PlayerState, metric: String, n: int = 1) -> void:
+	if p != null and _is_human(p) and not tutorial:
+		EventHub.track(metric, n)
 
 
 ## `fresh` = a new match (one-time gifts like start tokens); a loaded match only re-applies the standing effects.
@@ -240,6 +263,8 @@ func _make_player(id: int, faction_id: String, is_ai: bool, difficulty: String, 
 	# Life depends on the match difficulty (easy 5 / normal 3 / hard 1); the guided tutorial keeps the standard 3
 	p.max_life = int(GameData.b("start_life")) if tutorial else GameData.life_for(match_difficulty)
 	p.life = p.max_life
+	if not is_ai and not tutorial:  # worn achievement title: extra starting gold for the human seat
+		p.gold += TitleSystem.buff_value("start_gold")
 	p.level = int(GameData.b("start_level"))
 	p.capacity = p.level * int(GameData.b("capacity_per_level"))
 	if p.has_passive("fortune_weave"):
@@ -793,6 +818,8 @@ func _give_start_bonus(p: PlayerState) -> void:
 		bonus += mini(int(GameData.b("interest_cap", 120)), int(p.gold * p.pv("interest")))
 	if _is_human(p):
 		bonus += int(random_ingame().get("start_gold_extra", 0))
+		if not tutorial:
+			bonus += TitleSystem.buff_value("gate_gold")  # worn achievement title
 	p.gold += bonus
 	_log("%s passes the Dominion Gate: +%d G." % [p.display_name, bonus])
 	if _is_human(p) and int(random_ingame().get("pass_token", 0)) > 0:
@@ -1036,6 +1063,7 @@ func _find_deposit(p: PlayerState, t: BoardTile) -> void:
 			_give_special_die(p)
 			parts.append("a Special Die")
 		stats["treasures_found"] += 1
+		_track_human(p, "treasures")
 		_mission_event(p, "deposits")
 		_log("Hidden treasure! %s unearths the %s on %s: %s." % [p.display_name, d["name"], t.name, " + ".join(parts)])
 		deposit_event.emit(p.id, "treasure", String(d["id"]))
@@ -1044,6 +1072,7 @@ func _find_deposit(p: PlayerState, t: BoardTile) -> void:
 		e["left"] = DepositSystem.rounds_of(int(d.get("rounds", 0)))
 		e["paid"] = 0
 		stats["mines_found"] += 1
+		_track_human(p, "mines")
 		_mission_event(p, "deposits")
 		_log("Hidden mine! %s strikes the %s on %s: %d G every round for %d rounds." % [p.display_name, d["name"], t.name, DepositSystem.gold_of(int(d.get("income", 0))), DepositSystem.rounds_of(int(d.get("rounds", 0)))])
 		deposit_event.emit(p.id, "mine", String(d["id"]))
@@ -1129,6 +1158,7 @@ func _monster_fight_result(p: PlayerState, t: BoardTile, mid: String, won: bool,
 		p.monster_id = mid
 		p.monster_star = p.commander_star  # the ally keeps the King level it was won at
 		stats["monsters_won"] += 1
+		_track_human(p, "monsters_won")
 		_mission_event(p, "monsters_won")
 		_log("%s defeats the %s in %d ticks! Monster card won (King Lv %d): it fights beside the King in Duels with Lv %d stats." % [p.display_name, m.get("name", "monster"), ticks, p.monster_star, p.monster_star])
 		monster_event.emit(p.id, "won", mid)
@@ -1255,6 +1285,7 @@ func _auction_end() -> void:
 		w.gold -= bid
 		t.owner_id = leader
 		stats["auctions"] += 1
+		_track_human(w, "auctions_won")
 		_mission_progress(w, "auctions")
 		_log("SOLD! %s wins %s for %d G." % [w.display_name, t.name, bid])
 		_announce_region(w, t)
@@ -1951,6 +1982,7 @@ func finish_duel(result: Dictionary) -> void:
 	if duel_winner >= 0 and duel_winner < players.size():
 		_mission_progress(players[duel_winner], "duel_wins")
 		_mission_event(players[duel_winner], "duel_wins")
+		_track_human(players[duel_winner], "duel_wins")
 	if duel_winner >= 0 and duel_winner < players.size() and _is_human(players[duel_winner]):
 		bonus += int(random_ingame().get("duel_win_gold", 0))
 	if int(result.get("winner", -1)) != attacker.id:
@@ -2280,8 +2312,11 @@ func casino_play(game: String, choice: String, bet: int) -> Dictionary:
 	pending["played"] = true  # one round per visit
 	stats["bets"] = int(stats.get("bets", 0)) + 1
 	_mission_progress(p, "bets")
+	if bool(r["win"]):
+		_track_human(p, "gamble_wins")
 	if String(r["detail"].get("kind", "")) == "jackpot":
 		stats["jackpots"] = int(stats.get("jackpots", 0)) + 1
+		_track_human(p, "jackpots")
 	return r
 
 

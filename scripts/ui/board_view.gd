@@ -38,6 +38,15 @@ var info_text: String = "":
 	set(v):
 		info_text = v
 		queue_redraw()
+## The question of a pending decision (the yellow text after the roll, e.g. "Free land ... Buy it?"). While the map centre is on screen and the
+## text fits, it REPLACES `info_text` there (the Territory Board then hides its own copy in the action panel: less clutter in the corner).
+var prompt_text: String = "":
+	set(v):
+		prompt_text = v
+		queue_redraw()
+## Emitted when the prompt starts / stops being drawn in the map centre (it is only drawn there while the centre is fully in view and the text fits).
+signal prompt_shown_changed(shown: bool)
+var prompt_shown: bool = false
 var _roll_t: float = 1.0  # dice tumble progress 0..1 (1 = settled on the real result)
 var _roll_seed: int = 0
 var _inertia_tw: Tween
@@ -175,10 +184,11 @@ func _is_whole_board() -> bool:
 	return zoom <= ZOOM_MIN + 0.001
 
 
-## The third zoom button reads "Fit" normally and "1:1" while the whole board is shown (only where there is a 1:1 to go back to).
+## The third zoom button (hidden on the 40-tile Chaos board) reads "Fit" normally and "1:1" while the whole board is shown (only where there is a 1:1 to go back to).
 func _update_fit_label() -> void:
 	if _zoom_btns.size() < 3:
 		return
+	_zoom_btns[2].visible = _can_show_whole_board()  # no Fit button on the 40-tile Chaos board: it is already shown whole (+ / - remain)
 	var t := "1:1" if (_can_show_whole_board() and _is_whole_board()) else "Fit"
 	if _zoom_btns[2].text != t:
 		_zoom_btns[2].text = t
@@ -712,16 +722,29 @@ func _draw_center(font: Font) -> void:
 ## The dice plate (drawn in view space, bottom-centre of the map) stays below it.
 func _draw_info(font: Font, inner: Rect2) -> void:
 	var cu := inner.size.x / 22.0
-	if info_text == "":
-		return
 	var box := Rect2(inner.position.x + cu * 1.2, inner.position.y + cu * 12.4, inner.size.x - cu * 2.4, cu * 5.3)
-	_rr(box, Color(1, 1, 1, 0.045), cu * 0.3)
 	var fs := int(cu * 0.6)
-	var line_h := font.get_height(fs)
 	var pad := cu * 0.5
+	# the pending question replaces the explanation when the centre is fully on screen and the whole text fits in the box
+	var show_prompt := false
+	if prompt_text != "" and Rect2(Vector2.ZERO, size).encloses(box):
+		for scale in [0.82, 0.7, 0.6]:  # the biggest letters that still fit the whole question
+			var pfs := int(cu * scale)
+			if font.get_multiline_string_size(prompt_text, HORIZONTAL_ALIGNMENT_LEFT, box.size.x - pad * 2.0, pfs).y <= box.size.y - pad * 1.2:
+				show_prompt = true
+				fs = pfs
+				break
+	if show_prompt != prompt_shown:
+		prompt_shown = show_prompt
+		prompt_shown_changed.emit.call_deferred(show_prompt)
+	var text := prompt_text if show_prompt else info_text
+	if text == "":
+		return
+	_rr(box, Color(1, 1, 1, 0.045), cu * 0.3, UiTheme.COL_GOLD_DIM if show_prompt else Color(0, 0, 0, 0), 1.5 if show_prompt else 0.0)
+	var line_h := font.get_height(fs)
 	var lines := maxi(1, int(floor((box.size.y - pad * 1.2) / line_h)))
-	draw_multiline_string(font, Vector2(box.position.x + pad, box.position.y + pad + font.get_ascent(fs)), info_text,
-		HORIZONTAL_ALIGNMENT_LEFT, box.size.x - pad * 2.0, fs, lines, UiTheme.COL_TEXT)
+	draw_multiline_string(font, Vector2(box.position.x + pad, box.position.y + pad + font.get_ascent(fs)), text,
+		HORIZONTAL_ALIGNMENT_LEFT, box.size.x - pad * 2.0, fs, lines, UiTheme.COL_GOLD if show_prompt else UiTheme.COL_TEXT)
 
 
 ## The dice are drawn in VIEW space (fixed at the bottom-centre of the map, above the bottom tile row), not on the board, so they stay visible

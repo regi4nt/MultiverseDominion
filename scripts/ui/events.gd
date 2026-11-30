@@ -12,6 +12,7 @@ var _wallet_labels: Dictionary = {}
 var _reset_label: Label
 var _tick := 0.0
 var _dialog_host: Node
+var _collapsed: Dictionary = {}  # achievement group id -> true when folded (a group that is fully claimed starts folded)
 
 
 func _ready() -> void:
@@ -119,16 +120,66 @@ func _rebuild() -> void:
 		list.remove_child(c)
 	if daily:
 		list.set_meta("day", EventHub.today())
-	var defs: Array = EventHub.daily_missions() if daily else EventHub.ACHIEVEMENTS.duplicate()
-	# Claimable first, then in progress, claimed last.
+	if not daily:
+		_build_groups(list)
+		return
+	for d in _ordered(EventHub.daily_missions(), true):
+		list.add_child(_make_row(d, true))
+
+
+## Claimable first, then in progress, claimed last (the order inside a group keeps the tier order).
+func _ordered(defs: Array, daily: bool) -> Array:
 	var ordered: Array = []
 	for pass_n in range(3):
 		for d in defs:
 			var st := 0 if EventHub.can_claim(d, daily) else (2 if EventHub.is_claimed(String(d["id"]), daily) else 1)
 			if st == pass_n:
 				ordered.append(d)
-	for d in ordered:
-		list.add_child(_make_row(d, daily))
+	return ordered
+
+
+## Achievement tab: one folding group per category (header with claimed / total and the number to claim).
+func _build_groups(list: VBoxContainer) -> void:
+	for cat in EventHub.ACHIEVEMENT_CATEGORIES:
+		var cid := String(cat[0])
+		var defs := EventHub.achievements_in(cid)
+		if defs.is_empty():
+			continue
+		var claimed := 0
+		var ready := 0
+		for d in defs:
+			if EventHub.is_claimed(String(d["id"]), false):
+				claimed += 1
+			elif EventHub.can_claim(d, false):
+				ready += 1
+		if not _collapsed.has(cid):
+			_collapsed[cid] = claimed == defs.size()  # decided once: a finished group starts folded, and stays as the player left it
+		var group := VBoxContainer.new()
+		group.add_theme_constant_override("separation", 8)
+		group.set_meta("category", cid)
+		var body := VBoxContainer.new()
+		body.add_theme_constant_override("separation", 10)
+		body.visible = not bool(_collapsed[cid])
+		var head := UiTheme.make_button("", 52)
+		head.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		head.add_theme_color_override("font_color", UiTheme.COL_GOLD if ready > 0 else UiTheme.COL_TEXT)
+		_set_group_head(head, String(cat[1]), claimed, defs.size(), ready, body.visible)
+		head.pressed.connect(_on_group_toggle.bind(cid, head, body, String(cat[1]), claimed, defs.size(), ready))
+		group.add_child(head)
+		for d in _ordered(defs, false):
+			body.add_child(_make_row(d, false))
+		group.add_child(body)
+		list.add_child(group)
+
+
+func _set_group_head(head: Button, title: String, claimed: int, total: int, ready: int, open: bool) -> void:
+	head.text = "%s  %s    %d / %d claimed%s" % ["v" if open else ">", title, claimed, total, "    (%d to claim)" % ready if ready > 0 else ""]
+
+
+func _on_group_toggle(cid: String, head: Button, body: VBoxContainer, title: String, claimed: int, total: int, ready: int) -> void:
+	_collapsed[cid] = body.visible  # visible now -> folded after the click
+	body.visible = not body.visible
+	_set_group_head(head, title, claimed, total, ready, body.visible)
 
 
 func _make_row(d: Dictionary, daily: bool) -> Control:
@@ -148,6 +199,12 @@ func _make_row(d: Dictionary, daily: bool) -> Control:
 	var desc := UiTheme.make_label(String(d["desc"]), 17, UiTheme.COL_MUTED)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(desc)
+	var title_name := "" if daily else String(d.get("title", ""))
+	var worn := title_name != "" and TitleSystem.equipped_id() == String(d["id"])
+	if title_name != "":  # achievement title + its buff
+		var tl := UiTheme.make_label("Title: %s  -  %s%s" % [title_name, TitleSystem.buff_text(d.get("buff", {})), "   (worn)" if worn else ""], 17, Color("9ad7ff") if claimed else Color("6f86a3"))
+		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(tl)
 	var cur := EventHub.progress(d, daily)
 	var target := int(d["target"])
 	var bar := ProgressBar.new()
@@ -172,6 +229,10 @@ func _make_row(d: Dictionary, daily: bool) -> Control:
 	btn.disabled = not can
 	if can:
 		btn.pressed.connect(_on_claim.bind(String(d["id"]), daily))
+	elif claimed and title_name != "":  # a claimed achievement: wear / take off its title
+		btn.text = "Unequip" if worn else "Equip title"
+		btn.disabled = false
+		btn.pressed.connect(_on_equip.bind(String(d["id"])))
 	right.add_child(btn)
 	return panel
 
@@ -184,11 +245,30 @@ func _on_claim(id: String, daily: bool) -> void:
 	Sfx.play("coin")
 	var dlg := UiDialog.new()
 	dlg.title = "Reward claimed"
-	dlg.dialog_text = "\n".join(ChestSystem.reward_lines(res["rewards"]))
+	var lines: Array = ChestSystem.reward_lines(res["rewards"])
+	if String(res.get("title", "")) != "":
+		var td := TitleSystem.def_of(id)
+		lines.append("")
+		lines.append("New title: %s" % String(res["title"]))
+		lines.append(TitleSystem.buff_text(td.get("buff", {})))
+		if TitleSystem.equipped_id() == id:
+			lines.append("(now worn)")
+	dlg.dialog_text = "\n".join(lines)
 	dlg.show_cancel = false
 	dlg.ok_button_text = "OK"
 	dlg.confirmed.connect(dlg.queue_free)
 	dlg.canceled.connect(dlg.queue_free)
 	add_child(dlg)
 	dlg.popup_centered(Vector2i(420, 0))
+	_rebuild()
+
+
+## Wears the title of a claimed achievement, or takes it off when it is already worn.
+func _on_equip(id: String) -> void:
+	if TitleSystem.equipped_id() == id:
+		TitleSystem.unequip()
+	elif not TitleSystem.equip(id):
+		Sfx.play("error")
+		return
+	Sfx.play("coin")
 	_rebuild()

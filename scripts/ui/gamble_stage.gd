@@ -42,6 +42,16 @@ func _init() -> void:
 	set_idle("coin")
 
 
+## Compact card of the Territory Casino: the stage is only ~124 px high and ~376 px wide, so the three reels shrink to fit
+## (full size they were 200 px tall and 394 px wide: they spilled over the headline below and the 3rd reel was cut off).
+func set_compact(on: bool) -> void:
+	_reel_box.add_theme_constant_override("separation", 10 if on else 14)
+	for r in _reels:
+		r.custom_minimum_size = Vector2(104, 124) if on else Vector2(122, 200)
+	if on:
+		custom_minimum_size = Vector2(0, 124)
+
+
 func set_idle(g: String) -> void:
 	if _tween != null and _tween.is_valid():
 		_tween.kill()

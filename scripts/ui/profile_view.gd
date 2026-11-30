@@ -41,12 +41,21 @@ static func build(on_rename: Callable = Callable()) -> Control:
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	who.add_child(name_lbl)
 	var done := bool(p.get("tutorial_done", false))
-	var chip_holder := HBoxContainer.new()
+	var chip_holder := HFlowContainer.new()
+	chip_holder.add_theme_constant_override("h_separation", 8)
+	chip_holder.add_theme_constant_override("v_separation", 6)
 	who.add_child(chip_holder)
 	chip_holder.add_child(_chip(SaveManager.profile_title(), UiTheme.COL_GOLD))
+	if TitleSystem.equipped_id() != "":  # a worn achievement title replaces the rank in the first chip: the rank stays visible here
+		chip_holder.add_child(_chip(SaveManager.rank_title(), UiTheme.COL_TEXT))
 	chip_holder.add_child(_chip("Tutorial complete" if done else "Tutorial not played yet", COL_WIN if done else UiTheme.COL_MUTED))
 
 	col.add_child(UiTheme.make_divider())
+	var tb := TitleSystem.buff()
+	if not tb.is_empty():  # buff of the worn title
+		var bl := UiTheme.make_label("Title buff: %s" % TitleSystem.buff_text(tb), 18, Color("9ad7ff"))
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(bl)
 	col.add_child(_exp_block(20))
 
 	# --- win / loss bar

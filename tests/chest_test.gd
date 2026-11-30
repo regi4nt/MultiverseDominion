@@ -164,6 +164,14 @@ func _ready() -> void:
 	check(events_screen._chest_panel.visible, "Events has a visible Chests tab")
 	var screen: ChestsPanel = events_screen._chest_panel
 	check(screen._cards.size() == 4, "screen shows 4 slots")
+	var avail := float(ProjectSettings.get_setting("display/window/size/viewport_width")) - 32.0  # the screen margin is 16 on each side
+	for c in screen._cards:  # worst case: the longest button texts a slot can show (busy Unlock, Skip with Crystals)
+		(c.unlock_btn as Button).text = "Waiting for the other chest"
+		(c.skip_btn as Button).text = "Open now  (2 Crystals)"
+		(c.open_btn as Button).text = "OPEN THIS CHEST NOW"
+	await get_tree().process_frame
+	check(screen.get_combined_minimum_size().x <= avail, "the Chests tab fits a 16:9 screen even with the longest button texts (min width %d of %d)" % [int(screen.get_combined_minimum_size().x), int(avail)])
+	screen.refresh()
 	check((screen._cards[0].unlock_btn as Button).visible and not (screen._cards[0].open_btn as Button).visible, "waiting chest shows Unlock")
 	check((screen._cards[1].open_btn as Button).visible, "ready chest shows OPEN")
 	check(not (screen._cards[2].unlock_btn as Button).visible and not (screen._cards[2].open_btn as Button).visible, "empty slot has no buttons")

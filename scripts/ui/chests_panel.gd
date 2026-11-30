@@ -117,6 +117,12 @@ class SlotCard extends PanelContainer:
 		skip_btn = UiTheme.make_button("", 52)
 		skip_btn.pressed.connect(func(): skip_pressed.emit(index))
 		v.add_child(skip_btn)
+		# The button texts must never set the width of a slot: 4 slots + the Storage have to fit a 16:9 screen (1280 wide),
+		# otherwise the whole screen (and its Back button) grows past the right edge. Smaller font + clipped text as a safety net.
+		for b in [unlock_btn, open_btn, skip_btn]:
+			b.clip_text = true
+			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART  # a narrow screen wraps the text to two lines instead of cutting it
+			b.add_theme_font_size_override("font_size", 20)
 
 	func refresh() -> void:
 		var st := ChestSystem.state(index)
@@ -139,7 +145,8 @@ class SlotCard extends PanelContainer:
 				status.text = "Unlock time: %s" % ChestSystem.duration_text(ChestSystem.grade_seconds(g))
 				var busy := ChestSystem.unlocking_slot() >= 0
 				unlock_btn.disabled = busy
-				unlock_btn.text = "Waiting for the other chest" if busy else "Start unlocking"
+				unlock_btn.text = "Waiting..." if busy else "Start unlocking"
+				unlock_btn.tooltip_text = "Only one chest unlocks at a time." if busy else ""
 			"unlocking":
 				title.text = ChestSystem.grade_name(g)
 				title.add_theme_color_override("font_color", col)
@@ -154,7 +161,8 @@ class SlotCard extends PanelContainer:
 				bar.add_theme_stylebox_override("fill", UiTheme.make_box(col, col, 0, 6))
 		if skip_btn.visible:
 			var cost := ChestSystem.skip_cost(index)
-			skip_btn.text = "Open now  (%d Crystal%s)" % [cost, "" if cost == 1 else "s"]
+			skip_btn.text = "Skip (%d Crystal%s)" % [cost, "" if cost == 1 else "s"]
+			skip_btn.tooltip_text = "Open now: spend Crystals to finish the timer."
 			skip_btn.disabled = SaveManager.crystals() < cost
 
 
@@ -203,7 +211,7 @@ func _ready() -> void:
 ## Storage beside the slots: unopened chests that did not fit in a slot. "To slot" moves one into the first free slot.
 func _build_storage() -> Control:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(290, 0)
+	panel.custom_minimum_size = Vector2(250, 0)
 	panel.add_theme_stylebox_override("panel", UiTheme.make_box(Color(UiTheme.COL_PANEL, 0.94), Color("3b3a55"), 2, 16, 4))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)

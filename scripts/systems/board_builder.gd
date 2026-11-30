@@ -28,7 +28,9 @@ const CHAOS_PATTERN_A: Array[String] = ["T", "E", "T", "B", "T", "T", "T", "X", 
 const CHAOS_PATTERN_B: Array[String] = ["T", "SH", "T", "L", "T", "T", "T", "A", "E"]
 const CORNERS: Array[String] = ["start", "sanctuary", "rift", "crossroads"]
 const CORNER_NAMES: Array[String] = ["Dominion Gate (START)", "Sanctuary", "The Rift", "Crossroads"]
-const DEFAULT_REGION_NAMES: Array[String] = ["North", "East", "South", "West"]
+## Compass label of each region as it appears on screen: the ring starts at the bottom-right Gate and runs clockwise
+## (and is drawn rotated 180 degrees), so region 0 is the BOTTOM edge, 1 the LEFT edge, 2 the TOP edge, 3 the RIGHT edge.
+const DEFAULT_REGION_NAMES: Array[String] = ["South", "West", "North", "East"]
 
 
 ## Switches the board size (Chaos Mode = 40 tiles). Call before build() / grid_pos() whenever a match is set up or loaded.

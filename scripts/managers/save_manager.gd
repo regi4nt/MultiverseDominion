@@ -21,7 +21,7 @@ func _ready() -> void:
 func default_data() -> Dictionary:
 	return {
 		"version": SAVE_VERSION,
-		"profile": {"name": "Player", "level": 1, "xp": 0, "tutorial_done": false},
+		"profile": {"name": "Player", "level": 1, "xp": 0, "tutorial_done": false, "title_id": ""},  # title_id: worn achievement title (see TitleSystem)
 		"settings": {"master_volume": 0.8, "default_difficulty": "normal", "sfx": true, "check_updates": true, "skipped_update": "", "fullscreen": false, "effects": "pro"},
 		"campaign": {"progress": 0},  # TODO (Phase 6): Story Campaign
 		"unlocked_continents": ["aetherion"],
@@ -572,6 +572,8 @@ func record_match(won: bool, rounds: int, final_gold: int, continent_id: String 
 		EventHub.track("wins")
 		if not journey:
 			EventHub.track("arena_wins")
+		if difficulty == "hard":
+			EventHub.track("hard_wins")
 	if journey:  # Journey only: the trophy road. A win raises the score, a defeat lowers it (never below the floor of the open continents)
 		var before := trophies()
 		if won:
@@ -591,9 +593,9 @@ func record_match(won: bool, rounds: int, final_gold: int, continent_id: String 
 		last_reward += int(round(ShopSystem.win_reward(difficulty) * float(reward_bonus.get("coins_pct", 0)) / 100.0)) + int(reward_bonus.get("coins_flat", 0))
 		bonus_xp = int(reward_bonus.get("xp", 0))
 		last_bonus_text = String(reward_bonus.get("text", ""))
-	last_reward = int(round(float(last_reward) * reward_mult))  # Chaos pays less (balance.json chaos_reward_mult)
+	last_reward = int(round(float(last_reward) * reward_mult * TitleSystem.mult("coins_pct")))  # Chaos pays less (balance.json chaos_reward_mult); title buff pays more
 	add_coins(last_reward)
-	_award_xp(int(round(float(XpSystem.match_xp(won, rounds, difficulty) + bonus_xp) * reward_mult)))  # one award, so the level-up line covers the bonus XP too
+	_award_xp(int(round(float(XpSystem.match_xp(won, rounds, difficulty) + bonus_xp) * reward_mult * TitleSystem.mult("xp_pct"))))  # one award, so the level-up line covers the bonus XP too
 	save_game()
 	return ""  # no Support card is unlocked by a match result anymore (only Gold chests / the Shop give cards)
 
@@ -628,12 +630,12 @@ func settle_wager(stake: int, outcome: String, odds: float) -> int:
 ## Battle Chess (offline auto battle): pays Aether Coins only - no stats, no Journey progress, no card unlock.
 ## Returns the coins paid.
 func record_practice(won: bool, difficulty: String = "normal") -> int:
-	var reward := ShopSystem.practice_reward(won, difficulty)
+	var reward := int(round(float(ShopSystem.practice_reward(won, difficulty)) * TitleSystem.mult("coins_pct")))
 	EventHub.track("chess_played")
 	if won:
 		EventHub.track("chess_wins")
 	add_coins(reward)
-	_award_xp(XpSystem.practice_xp(won, difficulty))
+	_award_xp(int(round(float(XpSystem.practice_xp(won, difficulty)) * TitleSystem.mult("xp_pct"))))
 	save_game()
 	return reward
 
@@ -653,7 +655,13 @@ func profile_level() -> int:
 	return XpSystem.level_of(profile_xp())
 
 
+## The worn achievement title (TitleSystem), else the level rank.
 func profile_title() -> String:
+	return TitleSystem.display_title()
+
+
+## The level rank (Recruit, Squire, Knight ...), whatever title is worn.
+func rank_title() -> String:
 	return XpSystem.title(profile_level())
 
 

@@ -6,6 +6,19 @@ extends RefCounted
 
 const DAILY_COUNT := 4
 
+## Achievement groups of the Achievement tab: [id, name, [metrics]]. An achievement belongs to the group of its metric;
+## a metric that is listed nowhere falls into the last group ("other").
+const ACHIEVEMENT_CATEGORIES := [
+	["matches", "Matches & Victories", ["wins", "matches", "hard_wins", "team_wins"]],
+	["arena", "Arena & Battle Chess", ["arena_wins", "chess_wins"]],
+	["territory", "Territory", ["duel_wins", "monsters_won", "auctions_won", "treasures", "mines"]],
+	["journey", "Journey", ["trophies", "continents", "journey_full"]],
+	["collection", "Collection & Chests", ["cards", "kings_b3", "pulls", "chests", "gold_chests"]],
+	["wealth", "Wealth & Luck", ["coins", "trade_profit", "gamble_wins", "jackpots"]],
+	["profile", "Profile", ["level", "tutorial"]],
+	["other", "Other", []],
+]
+
 ## Daily mission pool. `metric` is a tracked counter, `target` the amount, `reward` a wallet bundle (ChestSystem reward keys).
 const MISSION_POOL := [
 	{"id": "m_play", "name": "Warm-up", "desc": "Play 2 Arena or Journey matches", "metric": "matches", "target": 2, "reward": {"coins": 80, "xp": 30}},
@@ -18,24 +31,58 @@ const MISSION_POOL := [
 	{"id": "m_pull", "name": "Lucky Draw", "desc": "Make 3 Gacha pulls", "metric": "pulls", "target": 3, "reward": {"coins": 60, "fragments": 10}},
 ]
 
-## Achievements. Metrics: wins / matches (stats), arena_wins / chess_wins / chests / gold_chests (tracked), pulls (Shop), level, trophies, coins.
+## Achievements. Each one also unlocks a TITLE ("title") with a small permanent buff ("buff", see TitleSystem) once its reward is claimed. Metrics: wins / matches (stats), arena_wins / chess_wins / hard_wins / chests / gold_chests (tracked), pulls (Shop), level, trophies, coins, continents (opened), journey_full (most factions that won a Journey match on one continent), cards (different cards owned), kings_b3 (Kings at B3), trade_profit (realized Trading profit in Chips), tutorial (1 once done), and the lifetime counters of the human seat monsters_won / duel_wins / team_wins / auctions_won / treasures / mines / gamble_wins / jackpots (tracked).
 const ACHIEVEMENTS := [
-	{"id": "a_win1", "name": "First Blood", "desc": "Win 1 match", "metric": "wins", "target": 1, "reward": {"coins": 100}},
-	{"id": "a_win10", "name": "Veteran", "desc": "Win 10 matches", "metric": "wins", "target": 10, "reward": {"coins": 400, "tickets": 2}},
-	{"id": "a_win50", "name": "Warlord", "desc": "Win 50 matches", "metric": "wins", "target": 50, "reward": {"coins": 1500, "crystals": 5}},
-	{"id": "a_play25", "name": "Seasoned", "desc": "Play 25 matches", "metric": "matches", "target": 25, "reward": {"coins": 300, "fragments": 50}},
-	{"id": "a_arena5", "name": "Arena Regular", "desc": "Win 5 Arena matches", "metric": "arena_wins", "target": 5, "reward": {"coins": 300, "chips": 300}},
-	{"id": "a_arena25", "name": "Arena Champion", "desc": "Win 25 Arena matches", "metric": "arena_wins", "target": 25, "reward": {"coins": 1200, "crystals": 3}},
-	{"id": "a_chess10", "name": "Tactician", "desc": "Win 10 Battle Chess battles", "metric": "chess_wins", "target": 10, "reward": {"coins": 500, "fragments": 60}},
-	{"id": "a_chest5", "name": "Chest Collector", "desc": "Open 5 chests", "metric": "chests", "target": 5, "reward": {"coins": 250, "tickets": 2}},
-	{"id": "a_chest25", "name": "Treasure Baron", "desc": "Open 25 chests", "metric": "chests", "target": 25, "reward": {"coins": 1000, "crystals": 3}},
-	{"id": "a_gold", "name": "Golden Touch", "desc": "Open a Gold Chest", "metric": "gold_chests", "target": 1, "reward": {"coins": 300, "crystals": 1}},
-	{"id": "a_pull10", "name": "Gambler's Start", "desc": "Make 10 Gacha pulls", "metric": "pulls", "target": 10, "reward": {"coins": 200, "tickets": 1}},
-	{"id": "a_pull50", "name": "Gacha Addict", "desc": "Make 50 Gacha pulls", "metric": "pulls", "target": 50, "reward": {"fragments": 150, "crystals": 2}},
-	{"id": "a_lv5", "name": "Rising Ruler", "desc": "Reach profile level 5", "metric": "level", "target": 5, "reward": {"coins": 300, "chips": 200}},
-	{"id": "a_lv10", "name": "Sovereign", "desc": "Reach profile level 10", "metric": "level", "target": 10, "reward": {"coins": 800, "crystals": 3}},
-	{"id": "a_trophy500", "name": "Trophy Hunter", "desc": "Reach 500 Journey trophies", "metric": "trophies", "target": 500, "reward": {"coins": 600, "tickets": 3}},
-	{"id": "a_rich", "name": "Treasury", "desc": "Hold 5000 Aether Coins", "metric": "coins", "target": 5000, "reward": {"crystals": 2, "chips": 500}},
+	{"id": "a_win1", "name": "First Blood", "desc": "Win 1 match", "metric": "wins", "target": 1, "reward": {"coins": 100}, "title": "Bloodied", "buff": {"start_gold": 25}},
+	{"id": "a_win10", "name": "Veteran", "desc": "Win 10 matches", "metric": "wins", "target": 10, "reward": {"coins": 400, "tickets": 2}, "title": "Veteran", "buff": {"coins_pct": 3}},
+	{"id": "a_win50", "name": "Warlord", "desc": "Win 50 matches", "metric": "wins", "target": 50, "reward": {"coins": 1500, "crystals": 5}, "title": "Warlord", "buff": {"coins_pct": 6, "king_atk_pct": 2}},
+	{"id": "a_win100", "name": "Conqueror", "desc": "Win 100 matches", "metric": "wins", "target": 100, "reward": {"coins": 3000, "crystals": 8}, "title": "Conqueror", "buff": {"coins_pct": 8, "king_atk_pct": 3}},
+	{"id": "a_win250", "name": "Immortal", "desc": "Win 250 matches", "metric": "wins", "target": 250, "reward": {"coins": 6000, "crystals": 15}, "title": "Immortal", "buff": {"coins_pct": 10, "king_atk_pct": 4, "king_hp_pct": 4}},
+	{"id": "a_hard5", "name": "Hard Mode", "desc": "Win 5 matches on Hard", "metric": "hard_wins", "target": 5, "reward": {"coins": 1000, "crystals": 3}, "title": "Ironclad", "buff": {"king_hp_pct": 5, "coins_pct": 3}},
+	{"id": "a_play25", "name": "Seasoned", "desc": "Play 25 matches", "metric": "matches", "target": 25, "reward": {"coins": 300, "fragments": 50}, "title": "Seasoned", "buff": {"xp_pct": 5}},
+	{"id": "a_play100", "name": "Campaigner", "desc": "Play 100 matches", "metric": "matches", "target": 100, "reward": {"coins": 800, "fragments": 150}, "title": "Campaigner", "buff": {"xp_pct": 10}},
+	{"id": "a_arena5", "name": "Arena Regular", "desc": "Win 5 Arena matches", "metric": "arena_wins", "target": 5, "reward": {"coins": 300, "chips": 300}, "title": "Gladiator", "buff": {"king_atk_pct": 2}},
+	{"id": "a_arena25", "name": "Arena Champion", "desc": "Win 25 Arena matches", "metric": "arena_wins", "target": 25, "reward": {"coins": 1200, "crystals": 3}, "title": "Arena Champion", "buff": {"king_atk_pct": 4, "king_hp_pct": 2}},
+	{"id": "a_arena100", "name": "Arena Legend", "desc": "Win 100 Arena matches", "metric": "arena_wins", "target": 100, "reward": {"coins": 3000, "crystals": 8}, "title": "Arena Legend", "buff": {"king_atk_pct": 6, "king_hp_pct": 3}},
+	{"id": "a_chess10", "name": "Tactician", "desc": "Win 10 Battle Chess battles", "metric": "chess_wins", "target": 10, "reward": {"coins": 500, "fragments": 60}, "title": "Tactician", "buff": {"king_hp_pct": 4}},
+	{"id": "a_chess50", "name": "Grand Tactician", "desc": "Win 50 Battle Chess battles", "metric": "chess_wins", "target": 50, "reward": {"coins": 1500, "fragments": 150}, "title": "Grand Tactician", "buff": {"king_hp_pct": 8}},
+	{"id": "a_chest5", "name": "Chest Collector", "desc": "Open 5 chests", "metric": "chests", "target": 5, "reward": {"coins": 250, "tickets": 2}, "title": "Collector", "buff": {"gate_gold": 5}},
+	{"id": "a_chest25", "name": "Treasure Baron", "desc": "Open 25 chests", "metric": "chests", "target": 25, "reward": {"coins": 1000, "crystals": 3}, "title": "Treasure Baron", "buff": {"gate_gold": 12}},
+	{"id": "a_chest100", "name": "Vault Keeper", "desc": "Open 100 chests", "metric": "chests", "target": 100, "reward": {"coins": 2500, "crystals": 8}, "title": "Vault Keeper", "buff": {"gate_gold": 20}},
+	{"id": "a_gold", "name": "Golden Touch", "desc": "Open a Gold Chest", "metric": "gold_chests", "target": 1, "reward": {"coins": 300, "crystals": 1}, "title": "Golden Touch", "buff": {"coins_pct": 4}},
+	{"id": "a_pull10", "name": "Gambler's Start", "desc": "Make 10 Gacha pulls", "metric": "pulls", "target": 10, "reward": {"coins": 200, "tickets": 1}, "title": "Gambler", "buff": {"start_gold": 40}},
+	{"id": "a_pull50", "name": "Gacha Addict", "desc": "Make 50 Gacha pulls", "metric": "pulls", "target": 50, "reward": {"fragments": 150, "crystals": 2}, "title": "Lucky Star", "buff": {"start_tokens": 1}},
+	{"id": "a_pull200", "name": "Gacha Legend", "desc": "Make 200 Gacha pulls", "metric": "pulls", "target": 200, "reward": {"fragments": 400, "crystals": 5}, "title": "Fortune's Favorite", "buff": {"start_tokens": 2}},
+	{"id": "a_lv5", "name": "Rising Ruler", "desc": "Reach profile level 5", "metric": "level", "target": 5, "reward": {"coins": 300, "chips": 200}, "title": "Rising Ruler", "buff": {"xp_pct": 8}},
+	{"id": "a_lv10", "name": "Sovereign", "desc": "Reach profile level 10", "metric": "level", "target": 10, "reward": {"coins": 800, "crystals": 3}, "title": "Sovereign", "buff": {"xp_pct": 12, "gate_gold": 5}},
+	{"id": "a_lv20", "name": "Warden's Oath", "desc": "Reach profile level 20", "metric": "level", "target": 20, "reward": {"coins": 1500, "crystals": 4}, "title": "Iron Warden", "buff": {"gate_gold": 8, "start_gold": 40}},
+	{"id": "a_lv30", "name": "Archon's Rise", "desc": "Reach profile level 30", "metric": "level", "target": 30, "reward": {"coins": 2500, "crystals": 8}, "title": "Starforged", "buff": {"king_atk_pct": 5, "king_hp_pct": 5}},
+	{"id": "a_lv60", "name": "Dominion Lord", "desc": "Reach profile level 60", "metric": "level", "target": 60, "reward": {"coins": 10000, "crystals": 30}, "title": "Crowned Dominion", "buff": {"coins_pct": 10, "xp_pct": 10, "king_atk_pct": 5, "king_hp_pct": 5}},
+	{"id": "a_trophy500", "name": "Trophy Hunter", "desc": "Reach 500 Journey trophies", "metric": "trophies", "target": 500, "reward": {"coins": 600, "tickets": 3}, "title": "Trophy Hunter", "buff": {"king_hp_pct": 6}},
+	{"id": "a_trophy1100", "name": "Summit Seeker", "desc": "Reach 1100 Journey trophies", "metric": "trophies", "target": 1100, "reward": {"coins": 1500, "tickets": 5}, "title": "Summit Seeker", "buff": {"king_hp_pct": 8, "king_atk_pct": 2}},
+	{"id": "a_trophy2200", "name": "Dominion Apex", "desc": "Reach 2200 Journey trophies", "metric": "trophies", "target": 2200, "reward": {"coins": 4000, "crystals": 10}, "title": "Apex Ruler", "buff": {"king_hp_pct": 8, "king_atk_pct": 6, "coins_pct": 5}},
+	{"id": "a_cont4", "name": "Explorer", "desc": "Open 4 continents", "metric": "continents", "target": 4, "reward": {"coins": 800, "tickets": 3}, "title": "Pathfinder", "buff": {"gate_gold": 10}},
+	{"id": "a_cont7", "name": "World Walker", "desc": "Open all 7 continents", "metric": "continents", "target": 7, "reward": {"coins": 2000, "crystals": 8}, "title": "Worldwalker", "buff": {"start_gold": 100, "gate_gold": 10}},
+	{"id": "a_faction4", "name": "Faction Master", "desc": "Win a Journey match with all 4 factions of one continent", "metric": "journey_full", "target": 4, "reward": {"coins": 1000, "chips": 500, "crystals": 2}, "title": "Faction Master", "buff": {"xp_pct": 6, "coins_pct": 3}},
+	{"id": "a_rich", "name": "Treasury", "desc": "Hold 5000 Aether Coins", "metric": "coins", "target": 5000, "reward": {"crystals": 2, "chips": 500}, "title": "Tycoon", "buff": {"start_gold": 80, "coins_pct": 2}},
+	{"id": "a_cards60", "name": "Card Collector", "desc": "Own 60 different cards", "metric": "cards", "target": 60, "reward": {"coins": 500, "fragments": 80}, "title": "Archivist", "buff": {"xp_pct": 4, "start_gold": 30}},
+	{"id": "a_cards150", "name": "Grand Archivist", "desc": "Own 150 different cards", "metric": "cards", "target": 150, "reward": {"coins": 1500, "crystals": 6}, "title": "Curator", "buff": {"start_gold": 70, "start_tokens": 1}},
+	{"id": "a_kingb3", "name": "Royal Ascension", "desc": "Raise a King to B3", "metric": "kings_b3", "target": 1, "reward": {"crystals": 3, "fragments": 100}, "title": "King Ascendant", "buff": {"king_hp_pct": 4, "king_atk_pct": 4}},
+	{"id": "a_trade1000", "name": "Market Mind", "desc": "Earn 1000 Chips of Trading profit", "metric": "trade_profit", "target": 1000, "reward": {"chips": 500, "coins": 300}, "title": "Broker", "buff": {"coins_pct": 3, "start_gold": 25}},
+	{"id": "a_tutorial", "name": "Initiate", "desc": "Complete the Tutorial", "metric": "tutorial", "target": 1, "reward": {"coins": 150, "tickets": 1}, "title": "Initiate", "buff": {"xp_pct": 3}},
+	{"id": "a_monster1", "name": "Beast Slayer", "desc": "Defeat a hidden monster in a Territory match", "metric": "monsters_won", "target": 1, "reward": {"coins": 300, "fragments": 50}, "title": "Beastbane", "buff": {"king_atk_pct": 2}},
+	{"id": "a_monster10", "name": "Monster Hunter", "desc": "Defeat 10 hidden monsters", "metric": "monsters_won", "target": 10, "reward": {"coins": 1500, "crystals": 4}, "title": "Monster Hunter", "buff": {"king_atk_pct": 3, "king_hp_pct": 3}},
+	{"id": "a_monster25", "name": "Apex Predator", "desc": "Defeat 25 hidden monsters", "metric": "monsters_won", "target": 25, "reward": {"coins": 3000, "crystals": 8}, "title": "Apex Predator", "buff": {"king_atk_pct": 5, "king_hp_pct": 5}},
+	{"id": "a_duel10", "name": "Duelist", "desc": "Win 10 Duels in Territory matches", "metric": "duel_wins", "target": 10, "reward": {"coins": 600, "tickets": 2}, "title": "Duelist", "buff": {"king_atk_pct": 2, "start_gold": 20}},
+	{"id": "a_duel50", "name": "Duel Master", "desc": "Win 50 Duels in Territory matches", "metric": "duel_wins", "target": 50, "reward": {"coins": 2500, "crystals": 6}, "title": "Blademaster", "buff": {"king_atk_pct": 4, "king_hp_pct": 2}},
+	{"id": "a_team1", "name": "Better Together", "desc": "Win a 2vs2 match", "metric": "team_wins", "target": 1, "reward": {"coins": 300, "tickets": 1}, "title": "Comrade", "buff": {"xp_pct": 3, "gate_gold": 3}},
+	{"id": "a_team10", "name": "Brothers in Arms", "desc": "Win 10 matches in 2vs2", "metric": "team_wins", "target": 10, "reward": {"coins": 1500, "chips": 300}, "title": "Shieldbearer", "buff": {"king_hp_pct": 4, "gate_gold": 6}},
+	{"id": "a_auction5", "name": "Auctioneer", "desc": "Win 5 auctions", "metric": "auctions_won", "target": 5, "reward": {"coins": 500, "fragments": 60}, "title": "Bidder", "buff": {"start_gold": 35}},
+	{"id": "a_auction25", "name": "Master Bidder", "desc": "Win 25 auctions", "metric": "auctions_won", "target": 25, "reward": {"coins": 2000, "crystals": 5}, "title": "Gavel Lord", "buff": {"start_gold": 60, "gate_gold": 6}},
+	{"id": "a_treasure5", "name": "Relic Hunter", "desc": "Find 5 hidden treasures", "metric": "treasures", "target": 5, "reward": {"coins": 500, "fragments": 60}, "title": "Relic Hunter", "buff": {"gate_gold": 6}},
+	{"id": "a_mine5", "name": "Mine Owner", "desc": "Strike 5 hidden mines", "metric": "mines", "target": 5, "reward": {"coins": 800, "crystals": 2}, "title": "Mine Baron", "buff": {"start_gold": 50, "gate_gold": 5}},
+	{"id": "a_bet25", "name": "High Roller", "desc": "Win 25 Gamble rounds (Shop or Casino)", "metric": "gamble_wins", "target": 25, "reward": {"chips": 500, "coins": 300}, "title": "High Roller", "buff": {"coins_pct": 3}},
+	{"id": "a_jackpot", "name": "Jackpot!", "desc": "Hit a slots jackpot", "metric": "jackpots", "target": 1, "reward": {"chips": 1000, "crystals": 2}, "title": "Jackpot Winner", "buff": {"coins_pct": 4, "start_gold": 30}},
 ]
 
 
@@ -92,6 +139,25 @@ static func daily_missions() -> Array:
 
 
 ## Counts an event for today's missions and the lifetime counters.
+## Id of the achievement group (ACHIEVEMENT_CATEGORIES) that `def` belongs to.
+static func category_of(def: Dictionary) -> String:
+	var metric := String(def.get("metric", ""))
+	for c in ACHIEVEMENT_CATEGORIES:
+		if (c[2] as Array).has(metric):
+			return String(c[0])
+	return "other"
+
+
+## The achievements of one group, in tier order (smallest target first).
+static func achievements_in(category_id: String) -> Array:
+	var out: Array = []
+	for a in ACHIEVEMENTS:
+		if category_of(a) == category_id:
+			out.append(a)
+	out.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return int(x["target"]) < int(y["target"]))
+	return out
+
+
 static func track(metric: String, n: int = 1) -> void:
 	if n <= 0:
 		return
@@ -119,6 +185,30 @@ static func metric_value(metric: String, daily: bool) -> int:
 			return SaveManager.trophies()
 		"coins":
 			return SaveManager.coins()
+		"continents":
+			return (SaveManager.data["unlocked_continents"] as Array).size()
+		"journey_full":
+			var best := 0
+			for c in GameData.continents:
+				best = maxi(best, SaveManager.journey_won_factions(String(c["id"])).size())
+			return best
+		"cards":
+			var n := 0
+			for id in SaveManager.data["collection"]:
+				if int(SaveManager.data["collection"][id]) > 0:
+					n += 1
+			return n
+		"kings_b3":
+			var n := 0
+			for c in GameData.continents:
+				for f in c.get("factions", []):
+					if SaveManager.king_b(String(f.get("champion", ""))) >= SaveManager.KING_MAX_COPIES:
+						n += 1
+			return n
+		"trade_profit":
+			return TradeSystem.realized()
+		"tutorial":
+			return 1 if bool(SaveManager.data["profile"].get("tutorial_done", false)) else 0
 	return int(e["life"].get(metric, 0))
 
 
@@ -138,7 +228,7 @@ static func can_claim(def: Dictionary, daily: bool) -> bool:
 	return is_done(def, daily) and not is_claimed(String(def["id"]), daily)
 
 
-## Pays the reward of a finished, unclaimed mission / achievement. Returns {"ok", "rewards", "error"}.
+## Pays the reward of a finished, unclaimed mission / achievement. Returns {"ok", "rewards", "title" (the unlocked title, "" for none), "error"}.
 static func claim(id: String, daily: bool) -> Dictionary:
 	var def := find(id, daily)
 	if def.is_empty() or not can_claim(def, daily):
@@ -156,8 +246,9 @@ static func claim(id: String, daily: bool) -> Dictionary:
 				SaveManager.add_xp(n)
 			_:
 				SaveManager.add_currency(String(k), n)
+	var title := "" if daily else TitleSystem.on_achievement_claimed(id)  # an achievement also unlocks its title (worn at once when none is worn)
 	SaveManager.save_game()
-	return {"ok": true, "rewards": rewards}
+	return {"ok": true, "rewards": rewards, "title": title}
 
 
 static func find(id: String, daily: bool) -> Dictionary:

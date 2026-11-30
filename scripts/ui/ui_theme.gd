@@ -282,11 +282,17 @@ static func follow_insets(node: Node, cb: Callable) -> void:
 		if is_instance_valid(node):
 			cb.call(safe_insets())
 	tree.root.size_changed.connect(apply)
-	node.tree_exited.connect(func() -> void:
-		if tree.root.size_changed.is_connected(apply):
-			tree.root.size_changed.disconnect(apply))
+	var timers: Array[SceneTreeTimer] = []
 	for delay in [0.35, 1.5]:
-		tree.create_timer(delay).timeout.connect(apply)
+		var t := tree.create_timer(delay)
+		t.timeout.connect(apply)
+		timers.append(t)
+	node.tree_exited.connect(func() -> void:  # also drop the re-check timers: they would call into a freed node
+		if tree.root.size_changed.is_connected(apply):
+			tree.root.size_changed.disconnect(apply)
+		for t in timers:
+			if t.timeout.is_connected(apply):
+				t.timeout.disconnect(apply))
 
 
 ## Full-rect margin container. Left / right margins grow by the display's safe-area insets and follow

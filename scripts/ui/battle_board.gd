@@ -951,8 +951,12 @@ func _on_start_battle() -> void:
 			_duel_enemy_cfg = enemy_cfg.duplicate(true)
 	_bm_done = false
 	engine = BattleEngine.new()
+	var own_cfg := prep.to_side_cfg(champion_id, hand, commander_star, _own_monster_id(), _own_monster_star())
+	if GameSession.mode != "tutorial":  # worn achievement title: King HP / ATK bonus for our side only
+		own_cfg["title_king_hp_pct"] = TitleSystem.buff_value("king_hp_pct")
+		own_cfg["title_king_atk_pct"] = TitleSystem.buff_value("king_atk_pct")
 	engine.setup({"seed": rng.randi(), "ai_supports": [false, true], "manual_king": [true, false], "king_skill_locked": [_king_skill_locked(), false], "terrain": terrain, "sides": [
-		prep.to_side_cfg(champion_id, hand, commander_star, _own_monster_id(), _own_monster_star()), enemy_cfg]})
+		own_cfg, enemy_cfg]})
 	phase = "battle"
 	_set_tip(TutorialGuide.BATTLE["fight"])
 	bench_gap.custom_minimum_size = bench_grid.get_combined_minimum_size()  # keep the bench row's space: the board must not grow ("zoom") or move when the fight starts
@@ -1249,16 +1253,28 @@ func _show_result() -> void:
 	add_child(dim)
 	_result_dim = dim  # every result screen (Battle Chess AND multi-round duels) must be removed by _next_round
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(520, 0)
+	panel.custom_minimum_size = Vector2(minf(520.0, get_viewport_rect().size.x - 32.0), 0)
 	var cc := CenterContainer.new()  # keeps the panel exactly in the middle of the screen whatever its size
 	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.add_child(cc)
 	cc.add_child(panel)
-	if _mate_side >= 0:
-		_place_result_beside_board.call_deferred(dim, cc)  # the CHECKMATE band stays visible on the board until the player leaves the result
+	# The result panel is always centred on the screen (also after a CHECKMATE: the band is still seen through the light dim around the panel).
+	# The content scrolls (never taller than the free area) and every text line wraps, so nothing runs off the screen edge
+	# (before: unwrapped lines made the panel wider than the strip beside the board, and Next Round / End Run were cut off).
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	panel.add_child(sc)
 	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 10)
-	panel.add_child(v)
+	sc.add_child(v)
+	v.child_entered_tree.connect(func(n: Node):  # also covers lines added later (run summary, wager, ...)
+		if n is Label:
+			(n as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART)
+	v.minimum_size_changed.connect(_fit_result.bind(sc, v, cc), CONNECT_DEFERRED)
+	sc.resized.connect(_fit_result.bind(sc, v, cc), CONNECT_DEFERRED)
+	_fit_result.call_deferred(sc, v, cc)
 	Sfx.play("victory" if won else "defeat")
 	var title := "VICTORY" if won else ("DRAW" if engine.winner < 0 else "DEFEAT")
 	v.add_child(UiTheme.make_label(title, 48, UiTheme.COL_GOLD if won else UiTheme.COL_DANGER))
@@ -1300,26 +1316,12 @@ func _show_result() -> void:
 		v.add_child(cont)
 
 
-## After a CHECKMATE the result panel must not cover the board: the CenterContainer is shrunk to the free area beside
-## (right, left or below) the board, whichever is the largest, so the CHECKMATE band stays on screen as long as the result is open.
-func _place_result_beside_board(dim: ColorRect, cc: CenterContainer) -> void:
-	if not is_instance_valid(dim) or not is_instance_valid(cc) or grid == null:
+## The result panel scrolls instead of running off the screen: its scroll area is as tall as the content, but never taller than the area it sits in.
+func _fit_result(sc: ScrollContainer, v: VBoxContainer, cc: Control) -> void:
+	if not is_instance_valid(sc) or not is_instance_valid(v) or not is_instance_valid(cc):
 		return
-	var gr := grid.get_global_rect()
-	var origin := dim.get_global_rect().position
-	var screen := dim.get_global_rect().size
-	var right := screen.x - (gr.end.x - origin.x)
-	var left := gr.position.x - origin.x
-	var below := screen.y - (gr.end.y - origin.y)
-	var best := maxf(right, maxf(left, below))
-	if best < 240.0:
-		return  # no free area: keep the panel centred
-	if best == right:
-		cc.offset_left = gr.end.x - origin.x
-	elif best == left:
-		cc.offset_right = -(screen.x - (gr.position.x - origin.x))
-	else:
-		cc.offset_top = gr.end.y - origin.y
+	var area_h := cc.size.y if cc.size.y > 120.0 else get_viewport_rect().size.y
+	sc.custom_minimum_size.y = minf(v.get_combined_minimum_size().y, maxf(area_h - 56.0, 160.0))
 
 
 ## Battle Chess run (10 rounds / Survival): counts this round for the King's faction mission (CommanderSystem, "bc_*" metrics:

@@ -163,7 +163,7 @@ func _build_compact() -> void:
 	head.add_child(bal_label)
 	# the drawn coin / dice / reels
 	gfx = GambleStage.new()
-	gfx.custom_minimum_size = Vector2(0, 120)
+	gfx.set_compact(true)  # coin / dice / reels all fit the same 124 px stage (slots used to overflow it)
 	gfx.sound.connect(func(n: String): Sfx.play(n))
 	box.add_child(gfx)
 	# result (one short block)
@@ -268,9 +268,13 @@ func _pick_game(g: String) -> void:
 func _set_busy(b: bool) -> void:
 	busy = b
 	bet_slider.set_locked(b or locked)
+	var off := b or locked
 	for row in [game_row, choice_row]:
 		for c in row.get_children():
-			(c as Button).disabled = b or locked
+			var btn := c as Button
+			# the picked button stays enabled (so it keeps its "selected" look and the player still sees what was bet on), but cannot be clicked
+			btn.disabled = off and not btn.button_pressed
+			btn.mouse_filter = Control.MOUSE_FILTER_IGNORE if off else Control.MOUSE_FILTER_STOP
 	if b:
 		play_btn.disabled = true
 	else:

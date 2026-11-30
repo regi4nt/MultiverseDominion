@@ -12,6 +12,7 @@ var _mission_panel: PanelContainer
 var turn_label: Label
 var player_box: VBoxContainer
 var action_box: HFlowContainer
+var _prompt_label: Label  # the yellow question of the pending decision; hidden while the map centre shows it instead
 var log_view: RichTextLabel
 var tick: Timer
 var _leave_dialog: UiDialog
@@ -56,6 +57,9 @@ func _ready() -> void:
 	ctrl.player_moved.connect(_on_moved)
 	ctrl.game_over.connect(_on_game_over)
 	board_view.bind(ctrl)
+	board_view.prompt_shown_changed.connect(func(shown: bool):
+		if _prompt_label != null and is_instance_valid(_prompt_label):
+			_prompt_label.visible = not shown)
 	_backdrop.texture = UiTheme.backdrop_texture(String(ctrl.continent.get("id", "")))  # the continent's own sky
 	board_view.speed_changed.connect(_on_speed_changed)
 	board_view.tile_pressed.connect(func(i: int): board_view.info_text = ctrl.describe_tile(i))
@@ -437,6 +441,8 @@ func _rebuild_actions() -> void:
 	for c in action_box.get_children():
 		action_box.remove_child(c)
 		c.queue_free()
+	_prompt_label = null
+	board_view.prompt_text = ""
 	if ctrl.state == MatchController.State.GAME_OVER:
 		return
 	var p := ctrl.current_player()
@@ -454,6 +460,9 @@ func _rebuild_actions() -> void:
 			prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			prompt.custom_minimum_size.x = 230
 			action_box.add_child(prompt)
+			_prompt_label = prompt  # hidden while the map centre shows the same text (see BoardView.prompt_text)
+			board_view.prompt_text = prompt_text
+			prompt.visible = not board_view.prompt_shown
 		for opt in ctrl.get_decision_options():
 			_add_action(opt["label"], ctrl.decide.bind(opt["id"]), not opt["enabled"])
 		return
@@ -535,6 +544,10 @@ func _sync_casino() -> void:
 	leave.pressed.connect(func():
 		if not panel.busy:  # wait for the animation so the round is always reported
 			ctrl.decide("leave"))
+	if bool(ctrl.pending.get("played", false)):  # match reloaded after the round: it is already played, only Continue is left
+		panel.lock()
+		panel.headline.text = "Round played"
+		leave.text = "Continue"
 	center.add_child(panel)
 	_casino_node = wrap
 
@@ -594,6 +607,8 @@ func _on_game_over(_winner: int) -> void:
 			_mission_lines.append("Mission complete: %s (%s)" % [String(ctrl.mission.get("name", "")), ctrl.mission_reward_text()])
 		elif ctrl.has_mission():
 			_mission_lines.append("Mission failed: %s (%d / %d)" % [String(ctrl.mission.get("name", "")), ctrl.mission_progress, ctrl.mission_target])
+		if human_won and ctrl.team_mode:
+			EventHub.track("team_wins")  # achievements: 2vs2 victories
 		if human_won and not ctrl.journey:  # Arena victory: a reward chest (Bronze / Silver / Gold) for the Chests screen
 			_chest = ChestSystem.award(_chest_difficulty(ctrl))
 		if ctrl.journey:
