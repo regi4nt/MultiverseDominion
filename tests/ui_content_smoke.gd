@@ -26,7 +26,7 @@ func _ready() -> void:
 		add_child(coll)
 		await get_tree().process_frame
 		var first_card: CardView = coll._grid.get_child(0)
-		if not String(first_card.card["name"]).begins_with(String(c["factions"][0]["name"])) and c["id"] != "aetherion":
+		if String(first_card.card.get("faction", "")) != String(c["factions"][0]["id"]) and c["id"] != "aetherion":  # Pawns have their own names per continent (cards.json pawn_names), so check the faction, not a name prefix
 			fails += 1
 			push_error("collection not reskinned for " + c["id"])
 		coll.queue_free()
