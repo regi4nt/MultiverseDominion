@@ -20,6 +20,7 @@ func _fresh() -> void:
 	# a new save owns every King of the open continent (Journey faction gate); these tests start from "only Solvaris" to test collecting
 	for k in ["champion_nocthyr", "champion_valdoria", "champion_elarion"]:
 		(SaveManager.data["collection"] as Dictionary).erase(k)
+	(SaveManager.data["collection"] as Dictionary)["champion_solvaris"] = 1  # the first saved deck starts Solvaris at B3 (ensure_collection); these tests start from B1
 
 
 func _ready() -> void:
@@ -41,8 +42,9 @@ func _test_collection() -> void:
 	SaveManager.ensure_collection()
 	var gift_ok := true
 	for f in GameData.get_continent("aetherion")["factions"]:
-		gift_ok = gift_ok and SaveManager.king_b(String(f["champion"])) == 1
-	check(gift_ok, "a new save owns the 4 Kings of the open continent at B1 (Journey gift)")
+		var want := SaveManager.KING_MAX_COPIES if String(f["champion"]) == "champion_solvaris" else 1  # the default King starts at B3, the Journey gift is B1
+		gift_ok = gift_ok and SaveManager.king_b(String(f["champion"])) == want
+	check(gift_ok, "a new save owns the 4 Kings of the open continent (default King B3, Journey gift B1)")
 	check(SaveManager.grant_continent_kings("aetherion").is_empty() and SaveManager.king_b("champion_nocthyr") == 1, "granting again changes nothing and never lowers a level")
 	SaveManager.add_king_copy("champion_nocthyr")
 	SaveManager.grant_continent_kings("aetherion")
@@ -149,6 +151,7 @@ func _test_old_save() -> void:
 	var d := SaveManager.default_data()
 	d["collection"] = {"card_x": 1}  # an older save: collection filled, no King cards yet
 	d["unit_cards_v"] = 2
+	d["decks"] = {"main": Deck.create_default().to_dict()}  # an older save already has its deck (no deck would start Solvaris at B3)
 	SaveManager.data = d
 	SaveManager.ensure_collection()
 	var kept := true

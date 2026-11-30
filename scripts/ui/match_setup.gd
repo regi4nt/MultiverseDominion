@@ -14,6 +14,8 @@ const BATTLE_SCENE := "res://scenes/battle_board/battle_board.tscn"
 const MENU_SCENE := "res://scenes/main_menu/main_menu.tscn"
 const AFK_SCENE := "res://scenes/afk_base/afk_base.tscn"
 const CARD_MAX_H := 470.0
+const CARDS_VISIBLE_WIDE := 5  # on wide screens (20:9 phones, tablets in landscape) 5 cards fit as comfortably as 4 do on 16:9, so AFK Base is not hidden
+const WIDE_ROW_PX := 1450.0  # row width from which CARDS_VISIBLE_WIDE applies
 const CARDS_VISIBLE := 4  # mode cards on screen at once; the rest is reached by swiping the row sideways  # on tall screens (tablets) the mode cards stop growing and are centred instead
 
 const ACCENT := {
@@ -180,6 +182,11 @@ func _cap_cards() -> void:
 	_size_cards()
 
 
+## How many mode cards show at once for a row of this width.
+static func visible_cards_for(row_width: float) -> int:
+	return CARDS_VISIBLE_WIDE if row_width >= WIDE_ROW_PX else CARDS_VISIBLE
+
+
 ## With more than CARDS_VISIBLE cards every card is as wide as 1/CARDS_VISIBLE of the row, so exactly that many show and the rest
 ## is a swipe away (a peek of the next card is not wanted: the scroll bar under the row shows there is more). Fewer cards share the width.
 func _size_cards() -> void:
@@ -188,8 +195,9 @@ func _size_cards() -> void:
 	var n := _cards_row.get_child_count()
 	var sep := float(_cards_row.get_theme_constant("separation"))
 	var w := 0.0
-	if n > CARDS_VISIBLE:
-		w = maxf(0.0, (_cards_scroll.size.x - sep * float(CARDS_VISIBLE - 1)) / float(CARDS_VISIBLE))
+	var vis := visible_cards_for(_cards_scroll.size.x)
+	if n > vis:
+		w = maxf(0.0, (_cards_scroll.size.x - sep * float(vis - 1)) / float(vis))
 	for ch in _cards_row.get_children():
 		(ch as Control).custom_minimum_size.x = w
 
