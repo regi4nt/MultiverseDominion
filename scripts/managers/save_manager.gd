@@ -36,6 +36,7 @@ func default_data() -> Dictionary:
 		"chests": {"slots": [null, null, null, null], "opened": 0, "storage": [], "drops": 0, "limit_at": 0},  # Arena reward chests (see ChestSystem): 4 slots, each null or {grade, start, ready}
 		"events": {},  # Missions + Achievements (see EventHub)
 		"story_seen": [],  # Journey story: ids of the pages (prologue, continent ids, epilogue) the player has already opened (see StorySystem)
+		"afk": {"levels": {}, "stock": {}, "last": 0.0},  # AFK Base (see AfkSystem): facility levels, uncollected stock, time of the last update
 		"trophies": 0,  # Journey trophy road: a win raises it, a defeat lowers it; continents open at their unlock_trophies
 	}
 
@@ -729,7 +730,7 @@ func ensure_collection() -> void:
 			if s.get("owned_default", false):
 				col[s["id"]] = 1
 		data["unit_cards_v"] = 2  # 2 = unit cards are locked (starter units only) and come from the Shop; a save without it owns every unit
-		col["champion_solvaris"] = 1  # Kings are cards too: the Kings of the open continents are owned (Journey hands out the rest), extra copies come from the Shop
+		col["champion_solvaris"] = KING_MAX_COPIES  # the first saved deck is Solvaris at B3 right away (every skill unlocked). Kings are cards too: the Kings of the open continents are owned (Journey hands out the rest), extra copies come from the Shop
 		data["king_cards_v"] = 2
 		for cid0 in (data["unlocked_continents"] as Array):
 			grant_continent_kings(String(cid0))
@@ -748,6 +749,7 @@ func ensure_collection() -> void:
 		changed = true
 	if not (data["decks"] as Dictionary).has("main"):
 		data["decks"]["main"] = Deck.create_default().to_dict()
+		col["champion_solvaris"] = maxi(int(col.get("champion_solvaris", 0)), KING_MAX_COPIES)  # no deck saved yet: the first one is Solvaris at B3
 		changed = true
 	for cid in (data["unlocked_continents"] as Array).duplicate():
 		unlock_continent(cid)

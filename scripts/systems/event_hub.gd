@@ -1,10 +1,10 @@
 class_name EventHub
 extends RefCounted
-## Events screen rules: daily Missions (4 per day, drawn from a pool, reset at local midnight) and permanent Achievements.
+## Events screen rules: daily Missions (5 per day, drawn from a pool, reset at local midnight) and permanent Achievements.
 ## Progress is counted by `track(metric, n)` calls from the game (matches, chests, gacha ...). Rewards are claimed by hand.
 ## State: SaveManager.data["events"] = {"day", "daily": {metric: n}, "claimed": [mission ids], "life": {metric: n}, "ach_claimed": [ids]}.
 
-const DAILY_COUNT := 4
+const DAILY_COUNT := 5
 
 ## Achievement groups of the Achievement tab: [id, name, [metrics]]. An achievement belongs to the group of its metric;
 ## a metric that is listed nowhere falls into the last group ("other").

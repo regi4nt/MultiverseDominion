@@ -200,7 +200,7 @@ func _build_ui() -> void:
 	arc.add_child(grid)
 
 	var right := VBoxContainer.new()
-	right.custom_minimum_size = Vector2(260, 0)  # wide enough for the fight panel too (4 speed buttons), so this column keeps its width in both phases
+	right.custom_minimum_size = Vector2(230, 0)  # same as the left column and as the Territory Board: the board sits in exactly the same place
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 6)
 	root.add_child(right)
@@ -287,8 +287,8 @@ func _build_ui() -> void:
 	prep_left.add_theme_constant_override("separation", 4)
 	prep_left.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(prep_left)
-	var legend := HBoxContainer.new()  # rarity colour key for the shop / bench borders
-	legend.add_theme_constant_override("separation", 8)
+	var legend := HFlowContainer.new()  # rarity colour key for the shop / bench borders; wraps instead of forcing this column wider than the other one (the board must stay centred)
+	legend.add_theme_constant_override("h_separation", 8)
 	for r in ["common", "rare", "epic", "legendary"]:
 		var ll := UiTheme.make_label("\u25A0 %s" % String(r).capitalize(), 12, UiTheme.rarity_color(r))
 		ll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1258,6 +1258,8 @@ func _show_result() -> void:
 	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.add_child(cc)
 	cc.add_child(panel)
+	dim.resized.connect(_center_result_on_board.bind(dim, cc, panel), CONNECT_DEFERRED)
+	_center_result_on_board.call_deferred(dim, cc, panel)
 	# The result panel is always centred on the screen (also after a CHECKMATE: the band is still seen through the light dim around the panel).
 	# The content scrolls (never taller than the free area) and every text line wraps, so nothing runs off the screen edge
 	# (before: unwrapped lines made the panel wider than the strip beside the board, and Next Round / End Run were cut off).
@@ -1314,6 +1316,19 @@ func _show_result() -> void:
 		var cont := UiTheme.make_button("Continue", 60)
 		cont.pressed.connect(_finish_duel)
 		v.add_child(cont)
+
+
+## Centres the result panel on the BOARD (not on the raw screen): the board column sits between the camera-notch insets and two side
+## columns of different widths, so its middle is a little off the middle of the screen. The CenterContainer is shifted by a one-sided
+## margin of twice the offset, which moves its centre exactly onto the board's centre.
+func _center_result_on_board(dim: Control, cc: Control, panel: Control) -> void:
+	if not is_instance_valid(dim) or not is_instance_valid(cc) or not is_instance_valid(panel) or grid == null or not is_instance_valid(grid):
+		return
+	var board := grid.get_global_rect()
+	var dx := board.get_center().x - (dim.global_position.x + dim.size.x * 0.5)
+	cc.offset_left = maxf(0.0, 2.0 * dx)
+	cc.offset_right = minf(0.0, 2.0 * dx)
+	panel.custom_minimum_size.x = minf(520.0, maxf(dim.size.x - absf(2.0 * dx) - 32.0, 240.0))
 
 
 ## The result panel scrolls instead of running off the screen: its scroll area is as tall as the content, but never taller than the area it sits in.

@@ -276,14 +276,14 @@ func _test_ui() -> void:
 	var offline: Array[String] = []
 	for ch in n._cards_row.get_children():
 		offline.append(String(ch.name))
-	check(offline == ["Card_journey", "Card_arena", "Card_chaos", "Card_battle_chess", "Card_tutorial"], "Offline shows Journey, Arena, Chaos (right of Arena), Battle Chess, Tutorial (%s)" % str(offline))
+	check(offline == ["Card_journey", "Card_arena", "Card_chaos", "Card_battle_chess", "Card_afk", "Card_tutorial"], "Offline shows Journey, Arena, Chaos (right of Arena), Battle Chess, AFK Base (right of Battle Chess), Tutorial (%s)" % str(offline))
 	for ch in n._cards_row.get_children():
 		check(not (ch.get_node("Tap") as Button).disabled, "offline card %s is playable" % ch.name)
 	await get_tree().process_frame
 	var sc: ScrollContainer = n._cards_scroll
 	var first: Control = n._cards_row.get_child(0)
 	check(sc.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO and sc.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "the mode cards row scrolls sideways")
-	check(n._cards_row.get_child_count() == 5, "offline has 5 mode cards, one more than the 4 shown at once")
+	check(n._cards_row.get_child_count() == 6, "offline has 6 mode cards, two more than the 4 shown at once")
 	check(absf(first.custom_minimum_size.x * 4.0 + 14.0 * 3.0 - sc.size.x) < 2.0, "4 mode cards fill the row width; the rest is a swipe away")
 	var th := UiTheme.get_theme()
 	var themed := true

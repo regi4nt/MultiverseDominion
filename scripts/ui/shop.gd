@@ -720,23 +720,6 @@ class TradingPanel extends HBoxContainer:
 		var hint := UiTheme.make_label("A live market paid in Chips. Buy low, sell high: prices move all the time, even while the game is closed. Selling costs a %d%% fee." % int(TradeSystem.FEE * 100.0), 14, UiTheme.COL_MUTED)
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbox.add_child(hint)
-		var scroll := UiTheme.make_scroll()
-		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		scroll.custom_minimum_size.y = 110  # always at least two asset rows, even with the slider below
-		lbox.add_child(scroll)
-		var list := VBoxContainer.new()
-		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		list.add_theme_constant_override("separation", 5)
-		scroll.add_child(list)
-		asset_group = ButtonGroup.new()
-		for a in TradeSystem.ASSETS:
-			var b := UiTheme.make_toggle("", asset_group, 48)
-			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.button_pressed = (String(a["id"]) == asset_id)
-			b.pressed.connect(_pick_asset.bind(String(a["id"])))
-			list.add_child(b)
-			asset_buttons[String(a["id"])] = b
 		lbox.add_child(UiTheme.make_label("Amount (chips)", 15, UiTheme.COL_MUTED))
 		amount_slider = BetSlider.new({"unit": "chips", "min": TradeSystem.BUY_MIN, "max": TradeSystem.BUY_MAX, "step": TradeSystem.BUY_STEP,
 				"start": amount, "balance": func() -> int: return SaveManager.chips(), "font": 30, "accent": Color("59cd90")})
@@ -791,6 +774,19 @@ class TradingPanel extends HBoxContainer:
 				range_sec = float(rr[1])
 				chart.set_range(range_sec))
 			top.add_child(rb)
+		# The asset picker: one wrapping row of buttons above the chart (all 7 assets visible at once, no tiny scroll area).
+		var list := HFlowContainer.new()
+		list.add_theme_constant_override("h_separation", 6)
+		list.add_theme_constant_override("v_separation", 8)
+		sbox.add_child(list)
+		asset_group = ButtonGroup.new()
+		for a in TradeSystem.ASSETS:
+			var b := UiTheme.make_toggle("", asset_group, 52)
+			b.custom_minimum_size.x = 92
+			b.button_pressed = (String(a["id"]) == asset_id)
+			b.pressed.connect(_pick_asset.bind(String(a["id"])))
+			list.add_child(b)
+			asset_buttons[String(a["id"])] = b
 		var prow := HBoxContainer.new()
 		prow.add_theme_constant_override("separation", 14)
 		sbox.add_child(prow)
@@ -831,7 +827,8 @@ class TradingPanel extends HBoxContainer:
 			var id := String(a["id"])
 			var pct := TradeSystem.change_pct(id, t)
 			var b: Button = asset_buttons[id]
-			b.text = "%s   %s   %.2f   %s%.2f%%%s" % [a["tag"], String(a["name"]), TradeSystem.price(id, t), "+" if pct >= 0.0 else "", pct, "   [held]" if not TradeSystem.position(id).is_empty() else ""]
+			b.text = "%s%s\n%s%.2f%%" % [a["tag"], " *" if not TradeSystem.position(id).is_empty() else "", "+" if pct >= 0.0 else "", pct]  # "*" = a position is held
+			b.tooltip_text = "%s  %.2f" % [String(a["name"]), TradeSystem.price(id, t)]
 			b.add_theme_color_override("font_color", Color("59cd90") if pct >= 0.0 else Color("ef5b4f"))
 		var cur := TradeSystem.asset(asset_id)
 		var p := TradeSystem.price(asset_id, t)

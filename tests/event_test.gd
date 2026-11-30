@@ -20,11 +20,11 @@ func _ready() -> void:
 	SaveManager.data["wallet"] = {"coins": 0, "fragments": 0, "tickets": 0, "crystals": 0, "chips": 0}
 
 	var ms := EventHub.daily_missions()
-	check(ms.size() == 4, "4 daily missions")
+	check(ms.size() == 5, "5 daily missions")
 	var ids := {}
 	for m in ms:
 		ids[m["id"]] = true
-	check(ids.size() == 4, "no duplicate missions in a day")
+	check(ids.size() == 5, "no duplicate missions in a day")
 	check(str(EventHub.daily_missions().map(func(m): return m["id"])) == str(ms.map(func(m): return m["id"])), "same missions all day")
 	var ok_pool := true
 	for m in EventHub.MISSION_POOL:
@@ -217,7 +217,7 @@ func _ready() -> void:
 	add_child(screen)
 	await get_tree().process_frame
 	check(screen._tab_buttons.keys() == ["mission", "achievement", "chest"], "three tabs: Mission, Achievement, Chests")
-	check(screen._lists["mission"].get_child_count() == 4, "Mission tab lists 4 missions")
+	check(screen._lists["mission"].get_child_count() == 5, "Mission tab lists 5 missions")
 	screen._show_tab("achievement")
 	await get_tree().process_frame
 	var ach_rows := 0

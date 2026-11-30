@@ -1,5 +1,5 @@
 extends Control
-## Events screen with three tabs: Mission (4 daily missions, reset at midnight), Achievement (permanent goals)
+## Events screen with three tabs: Mission (5 daily missions, reset at midnight), Achievement (permanent goals)
 ## and Chests (the 4 reward-chest slots, see ChestsPanel). Finished entries show a Claim button that pays the reward (see EventHub).
 
 const TABS := [["mission", "Mission"], ["achievement", "Achievement"], ["chest", "Chests"]]

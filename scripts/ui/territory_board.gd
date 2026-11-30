@@ -31,6 +31,7 @@ var _journey_lines: Array[String] = []  # Journey trophies / opened continents s
 var _hint_panel: PanelContainer
 var _hint_label: Label
 var _backdrop: TextureRect
+var _auto_roll := false  # Auto Roll toggle: a human's turn runs by itself: roll, move and end turn
 var _pan_key: String = ""  # "round:player" of the last turn the camera was moved for
 
 
@@ -252,8 +253,12 @@ func _on_tick() -> void:
 			AIController.step(ctrl)
 	elif p.is_ai:
 		AIController.step(ctrl)
-	elif ctrl.state == MatchController.State.ROLLED and p.reroll_tokens <= 0:
-		ctrl.confirm_move()  # nothing to decide: move automatically
+	elif ctrl.state == MatchController.State.AWAIT_ROLL and _auto_roll:
+		ctrl.roll_dice()  # Auto Roll is ON: roll for the human player
+	elif ctrl.state == MatchController.State.ROLLED and (p.reroll_tokens <= 0 or _auto_roll):
+		ctrl.confirm_move()  # nothing to decide (or Auto Roll is ON): move automatically
+	elif ctrl.state == MatchController.State.TURN_DONE and _auto_roll:
+		ctrl.end_turn()  # Auto Roll is ON: end the turn automatically too
 
 
 func _on_log(text: String) -> void:
@@ -447,7 +452,7 @@ func _rebuild_actions() -> void:
 		return
 	var p := ctrl.current_player()
 	if ctrl.state == MatchController.State.AWAIT_DUEL:
-		action_box.add_child(UiTheme.make_label("Monster battle in progress..." if ctrl.is_monster_battle() else "Duel in progress...", 18, UiTheme.COL_GOLD))
+		board_view.prompt_text = "Monster battle in progress..." if ctrl.is_monster_battle() else "Duel in progress..."  # map centre only: the bottom-right action panel stays free for the buttons
 		return
 	if ctrl.state == MatchController.State.AWAIT_DECISION:
 		var actor := ctrl.decision_actor()
@@ -456,13 +461,7 @@ func _rebuild_actions() -> void:
 			return
 		var prompt_text := ctrl.get_decision_prompt()
 		if prompt_text != "":
-			var prompt := UiTheme.make_label(prompt_text, 16, UiTheme.COL_GOLD)
-			prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			prompt.custom_minimum_size.x = 230
-			action_box.add_child(prompt)
-			_prompt_label = prompt  # hidden while the map centre shows the same text (see BoardView.prompt_text)
-			board_view.prompt_text = prompt_text
-			prompt.visible = not board_view.prompt_shown
+			board_view.prompt_text = prompt_text  # map centre only: the bottom-right action panel keeps just the buttons
 		for opt in ctrl.get_decision_options():
 			_add_action(opt["label"], ctrl.decide.bind(opt["id"]), not opt["enabled"])
 		return
@@ -480,6 +479,13 @@ func _rebuild_actions() -> void:
 			_add_action("Move", func(): ctrl.confirm_move(), false, true)
 		MatchController.State.TURN_DONE:
 			_add_action("End Turn", func(): ctrl.end_turn(), false, true)
+	if ctrl.state in [MatchController.State.AWAIT_ROLL, MatchController.State.ROLLED, MatchController.State.TURN_DONE]:
+		_add_action("Auto Roll: %s" % ("ON" if _auto_roll else "OFF"), _toggle_auto_roll)
+
+
+func _toggle_auto_roll() -> void:
+	_auto_roll = not _auto_roll
+	_rebuild_actions()
 
 
 func _add_action(text: String, cb: Callable, disabled: bool = false, primary: bool = false) -> void:

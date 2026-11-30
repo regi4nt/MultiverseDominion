@@ -1,6 +1,6 @@
 extends Control
 ## New Match. Two views in one scene:
-##  - HUB: OFFLINE tab (Journey, Arena, Chaos, Battle Chess, Tutorial; 4 cards show at once, swipe the row for the rest) and ONLINE tab (Classic, Ranked, Battle Chess: coming soon).
+##  - HUB: OFFLINE tab (Journey, Arena, Chaos, Battle Chess, AFK Base, Tutorial; 4 cards show at once, swipe the row for the rest) and ONLINE tab (Classic, Ranked, Battle Chess: coming soon).
 ##  - SETUP (Journey / Arena): players -> difficulty (Journey: set by the trophies until every continent is open) -> continent -> START MATCH. There is no faction choice here: the
 ##    faction (and its King) is chosen in Card Hub -> Deck -> Faction; locked factions cannot be picked.
 ## Journey = 1vs1 trophy road: a win earns trophies, a defeat loses some, and the trophies open the continents. Every continent has
@@ -12,11 +12,12 @@ extends Control
 const BOARD_SCENE := "res://scenes/territory_board/territory_board.tscn"
 const BATTLE_SCENE := "res://scenes/battle_board/battle_board.tscn"
 const MENU_SCENE := "res://scenes/main_menu/main_menu.tscn"
+const AFK_SCENE := "res://scenes/afk_base/afk_base.tscn"
 const CARD_MAX_H := 470.0
 const CARDS_VISIBLE := 4  # mode cards on screen at once; the rest is reached by swiping the row sideways  # on tall screens (tablets) the mode cards stop growing and are centred instead
 
 const ACCENT := {
-	"journey": Color("e0b64a"), "arena": Color("e0644f"), "chaos": Color("d94fa3"), "battle_chess": Color("3fb5a3"), "tutorial": Color("69c46d"),
+	"journey": Color("e0b64a"), "arena": Color("e0644f"), "chaos": Color("d94fa3"), "battle_chess": Color("3fb5a3"), "afk": Color("e8a23a"), "tutorial": Color("69c46d"),
 	"classic": Color("6f8fd6"), "ranked": Color("b07ad6"), "online_chess": Color("5fa8c8"),
 }
 
@@ -228,6 +229,9 @@ func _offline_cards() -> Array:
 			"desc": "Buy units, build a formation and watch the armies fight on the 8x8 board. No land, pure battle.",
 			"chips": ["8 x 8", "Auto battle"],  # the status line below already says it earns Aether Coins; a third chip wrapped the row and pushed the hub past 720 px
 			"status": "Win +%d to +%d  -  Loss +%d to +%d Aether Coins (by difficulty)" % [ShopSystem.PRACTICE_WIN_BY_DIFF["easy"], ShopSystem.PRACTICE_WIN_BY_DIFF["hard"], ShopSystem.PRACTICE_LOSS_BY_DIFF["easy"], ShopSystem.PRACTICE_LOSS_BY_DIFF["hard"]]},
+		{"id": "afk", "icon": "knight", "title": "AFK BASE", "sub": "Idle  \u00b7  Upgrades",
+			"desc": "Build and upgrade support facilities that earn Coins, XP, Fragments, Chips, Crystals and Tickets while you are away.",
+			"chips": ["Idle income", "Upgrades"], "status": AfkSystem.status_line()},
 		{"id": "tutorial", "icon": "pawn", "title": "TUTORIAL", "sub": "10 rounds  ·  1 vs 1",
 			"desc": "A guided match against a normal AI that explains dice, land, tax and duels as you meet them.",
 			"chips": ["Guided", "Normal AI"],
@@ -276,6 +280,8 @@ func _on_card(id: String) -> void:
 			_show_setup("arena")
 		"battle_chess":
 			_ask_battle_wager()
+		"afk":
+			get_tree().change_scene_to_file(AFK_SCENE)
 		"tutorial":
 			SaveManager.clear_match()  # the tutorial replaces the saved match, like START MATCH
 			GameSession.start_tutorial()
