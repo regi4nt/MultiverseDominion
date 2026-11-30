@@ -242,7 +242,7 @@ func _ready() -> void:
 	screen.queue_free()
 	await get_tree().process_frame
 
-	# menu: Events sits right above Settings
+	# menu: Events sits right above Shop
 	var menu: Control = load("res://scenes/main_menu/main_menu.tscn").instantiate()
 	add_child(menu)
 	await get_tree().process_frame
@@ -253,7 +253,7 @@ func _ready() -> void:
 	for i in range(names.size()):
 		if names[i].begins_with("Events"):
 			ei = i
-	check(ei >= 0 and names[ei + 1] == "Settings", "Events button sits directly above Settings (%s)" % str(names))
+	check(ei >= 0 and names[ei + 1] == "Shop", "Events button sits directly above Shop (%s)" % str(names))
 	menu.queue_free()
 
 	ChestSystem.time_offset = 0

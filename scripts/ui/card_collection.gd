@@ -4,7 +4,7 @@ extends Control
 ## Info tab: a reference guide (deck rules, territory board, roles & skills, synergies, battle basics) built from the live game data.
 ## Deck tab (Clash Royale style): your deck as a grid of card tiles on the left, the card collection on the right.
 ## Tap a collection card to add it (deck full: it is held, then tap a deck card to swap); tap a deck card to remove it.
-## The unit cards come from the selected continent (its factions can be mixed freely); the King and the Support cards are not tied to a continent.
+## The Units tab filters by faction only (factions of every open continent, mixed freely); the King and the Support cards are not tied to a continent.
 ## Every unit type has 9 copies in the battle deck (15 x 9 = 135).
 
 var _grid: HFlowContainer
@@ -53,6 +53,7 @@ func _ready() -> void:
 	var title := UiTheme.make_label(GameSession.CARD_HUB_NAME.to_upper(), 36, UiTheme.COL_GOLD)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
+	_build_deck_continent_pick(head)  # which continent's Deck / Lineup you edit (no longer a row of chips inside the Units tab)
 	var back := UiTheme.make_button("Back", 48)
 	back.custom_minimum_size.x = 140
 	var back_to := GameSession.collection_return if GameSession.collection_return != "" else "res://scenes/main_menu/main_menu.tscn"
@@ -622,11 +623,10 @@ const SLOT_H := 70.0   # tile height in the deck grid
 const TILE_H := 92.0   # tile height in the collection grid
 
 var _deck_continent: String = ""
-var _pool_source: String = ""  # continent whose unit cards the pool shows ("" = the deck continent); a deck may mix continents (Seven Realms bond)
+var _deck_cont_pick: OptionButton
 var _pool_tab: String = "units"  # units | supports | king
 var _pool_faction: String = "all"
 var _pool_cat: String = "Creation"
-var _continent_row: HFlowContainer
 var _pool_tabs: Dictionary = {}
 var _pool_filter_row: HFlowContainer
 var _pool_box: VBoxContainer
@@ -644,6 +644,7 @@ var _note_ok: bool = false
 
 func _build_deck_view() -> Control:
 	_deck_continent = CardDatabase.active_continent
+	_sync_deck_continent_pick()  # the header dropdown is built earlier, before the deck continent is known
 	var col := VBoxContainer.new()
 	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 8)
@@ -704,9 +705,6 @@ func _build_deck_view() -> Control:
 	rbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rbox.add_theme_constant_override("separation", 8)
 	body.add_child(rbox)
-	_continent_row = HFlowContainer.new()
-	_continent_row.add_theme_constant_override("h_separation", 6)
-	rbox.add_child(_continent_row)
 	_pool_filter_row = HFlowContainer.new()
 	_pool_filter_row.add_theme_constant_override("h_separation", 6)
 	_pool_filter_row.add_theme_constant_override("v_separation", 6)
@@ -765,8 +763,6 @@ func _deck_errors() -> Array[String]:
 
 
 func _source_continent() -> String:
-	if _pool_source != "":
-		return _pool_source
 	if not SaveManager.is_continent_unlocked(_deck_continent):  # editing the deck of a locked continent: show the cards you can actually use
 		for c in GameData.continents:
 			if c.get("playable", false) and SaveManager.is_continent_unlocked(String(c["id"])):
@@ -777,7 +773,7 @@ func _source_continent() -> String:
 func _faction_name(faction_id: String) -> String:
 	var f: Dictionary = GameData.get_faction(_source_continent(), faction_id)
 	if f.is_empty():
-		f = GameData.get_faction(_deck_continent, faction_id)
+		f = GameData.find_faction(faction_id)  # a faction of any continent
 	return String(f.get("name", faction_id.capitalize()))
 
 
@@ -786,13 +782,44 @@ func _section_ids() -> Array[String]:
 	return deck.unit_ids if _pool_tab == "units" else deck.support_ids
 
 
+## Header dropdown "Deck for: <continent>". All playable continents are listed (Arena plays every continent with that continent's deck,
+## so it must be editable before the Journey is finished); a locked continent only has its own cards locked.
+func _build_deck_continent_pick(parent: Control) -> void:
+	var playable: Array = GameData.continents.filter(func(c): return c.get("playable", false))
+	if playable.size() < 2:
+		return
+	parent.add_child(UiTheme.make_label("Deck for:", 18, UiTheme.COL_MUTED))
+	_deck_cont_pick = OptionButton.new()
+	_deck_cont_pick.custom_minimum_size = Vector2(240, 48)
+	_deck_cont_pick.add_theme_font_size_override("font_size", 18)
+	for c in playable:
+		var cname := String(c["name"])
+		if not SaveManager.is_continent_unlocked(String(c["id"])):
+			cname += " (locked)"
+		_deck_cont_pick.add_item(cname)
+		_deck_cont_pick.set_item_metadata(_deck_cont_pick.item_count - 1, String(c["id"]))
+	parent.add_child(_deck_cont_pick)
+	_sync_deck_continent_pick()
+	_deck_cont_pick.item_selected.connect(func(i: int): _on_deck_continent(String(_deck_cont_pick.get_item_metadata(i))))
+
+
+func _sync_deck_continent_pick() -> void:
+	if _deck_cont_pick == null:
+		return
+	for i in range(_deck_cont_pick.item_count):
+		if String(_deck_cont_pick.get_item_metadata(i)) == _deck_continent:
+			_deck_cont_pick.select(i)
+
+
 func _on_deck_continent(cid: String) -> void:
 	if read_only:
 		_say(READ_ONLY_NOTE, true)
+		_sync_deck_continent_pick()
 		return
 	if cid == _deck_continent:
 		return
 	_deck_continent = cid
+	_sync_deck_continent_pick()
 	CardDatabase.set_continent(cid)
 	var keep_king := deck.champion_id  # King and Supports are shared by every continent
 	var keep_supports: Array[String] = deck.support_ids.duplicate()
@@ -802,7 +829,6 @@ func _on_deck_continent(cid: String) -> void:
 	if deck.unit_ids.is_empty():
 		deck.unit_ids = deck.effective_unit_ids()
 	_pool_faction = "all"
-	_pool_source = ""
 	_selected_id = ""
 	_pending = ""
 	_note = ""
@@ -827,14 +853,11 @@ func _clear(box: Control) -> void:
 
 
 func _rebuild_pool() -> void:
-	_clear(_continent_row)
 	_clear(_pool_filter_row)
 	_clear(_pool_box)
 	_pool_buttons.clear()
-	_continent_row.visible = false
 	match _pool_tab:
 		"units":
-			_pool_continents()
 			_pool_units()
 		"supports":
 			_pool_supports()
@@ -861,36 +884,38 @@ func _new_grid(parent: Control, columns: int) -> GridContainer:
 	return g
 
 
-## Which continent's deck you are editing. ALL playable continents are listed, not only the ones unlocked in Journey:
-## Arena plays on every continent with that continent's deck, so it must be editable before the Journey is finished.
-## (A locked continent only has its own cards locked; the deck can still be filled from the open continents.)
-func _pool_continents() -> void:
-	var playable: Array = GameData.continents.filter(func(c): return c.get("playable", false))
-	if playable.size() < 2:
-		return
-	_continent_row.visible = true
-	var group := ButtonGroup.new()
-	for c in playable:
-		var cname := String(c["name"])
-		if not SaveManager.is_continent_unlocked(String(c["id"])):
-			cname += " (locked)"
-		_filter_chip(_continent_row, cname, c["id"] == _deck_continent, _on_deck_continent.bind(String(c["id"])), group)
+## Continents whose cards the Units pool offers: every open one (the deck's own continent first). A deck may mix continents (Seven Realms bond).
+func _pool_continent_ids() -> Array[String]:
+	var out: Array[String] = []
+	var first := _source_continent()
+	out.append(first)
+	for c in GameData.continents:
+		var cid := String(c["id"])
+		if cid != first and c.get("playable", false) and SaveManager.is_continent_unlocked(cid):
+			out.append(cid)
+	return out
 
 
+## Units tab: the only filter is the faction (factions of every open continent); no continent selector.
 func _pool_units() -> void:
-	var src := _source_continent()
-	var open: Array = GameData.continents.filter(func(c): return c.get("playable", false) and SaveManager.is_continent_unlocked(c["id"]))
-	if open.size() >= 2 or not SaveManager.is_continent_unlocked(_deck_continent):  # a deck may take units from any open continent: pick which continent's cards the pool shows
-		var sgroup := ButtonGroup.new()
-		for c in open:
-			_filter_chip(_pool_filter_row, "Cards: " + String(c["name"]), String(c["id"]) == src, _on_pool_source.bind(String(c["id"])), sgroup)
+	var conts := _pool_continent_ids()
 	var group := ButtonGroup.new()
 	_filter_chip(_pool_filter_row, "All", _pool_faction == "all", _on_pool_faction.bind("all"), group)
-	for f in GameData.get_continent(src).get("factions", []):
-		_filter_chip(_pool_filter_row, String(f["name"]), _pool_faction == String(f["id"]), _on_pool_faction.bind(String(f["id"])), group)
-	var grid := _new_grid(_pool_box, 5)
-	var units: Array = CardDatabase.units_of_continent(src).filter(func(u): return _pool_faction == "all" or String(u["faction"]) == _pool_faction)
+	for cid in conts:
+		for f in GameData.get_continent(cid).get("factions", []):
+			_filter_chip(_pool_filter_row, String(f["name"]), _pool_faction == String(f["id"]), _on_pool_faction.bind(String(f["id"])), group)
+	var units: Array = []
+	var seen := {}  # the 8 Pawns exist on every continent (same ids): list each once
+	for cid in conts:
+		for u in CardDatabase.units_of_continent(cid):
+			if seen.has(String(u["id"])):
+				continue
+			if _pool_faction != "all" and String(u["faction"]) != _pool_faction:
+				continue
+			seen[String(u["id"])] = true
+			units.append(u)
 	units = _grade_sorted(units.filter(func(u): return _is_owned(u))) + _grade_sorted(units.filter(func(u): return not _is_owned(u)))  # owned first, each group by grade
+	var grid := _new_grid(_pool_box, 5)
 	for u in units:
 		var v := CardView.new()
 		v.setup_compact(u, false, SaveManager.owned_count(String(u["id"])), TILE_H)
@@ -898,13 +923,6 @@ func _pool_units() -> void:
 		v.pressed.connect(_toggle_unit)
 		grid.add_child(v)
 		_pool_buttons[String(u["id"])] = v
-
-
-## The pool shows the unit cards of another continent; the deck keeps what it holds.
-func _on_pool_source(cid: String) -> void:
-	_pool_source = cid
-	_pool_faction = "all"
-	_rebuild_pool()
 
 
 func _on_pool_faction(fid: String) -> void:

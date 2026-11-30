@@ -94,7 +94,7 @@ func _test_ui() -> void:
 	var n: Control = load("res://scenes/afk_base/afk_base.tscn").instantiate()
 	add_child(n)
 	await get_tree().process_frame
-	check(n._cards.size() == AfkSystem.facilities().size(), "the AFK Base screen shows every facility")
+	check(n._cards.size() == AfkSystem.facilities().size(), "the Facilities screen shows every facility")
 	var up: Button = n._cards["mine"]["upgrade"]
 	check(not up.disabled and up.text.begins_with("Build"), "an unbuilt facility offers Build")
 	up.pressed.emit()

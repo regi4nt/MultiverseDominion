@@ -1,6 +1,6 @@
 extends Control
 ## New Match. Two views in one scene:
-##  - HUB: OFFLINE tab (Journey, Arena, Chaos, Battle Chess, AFK Base, Tutorial; 4 cards show at once, swipe the row for the rest) and ONLINE tab (Classic, Ranked, Battle Chess: coming soon).
+##  - HUB: OFFLINE tab (Journey, Arena, Chaos, Battle Chess, Facilities, Tutorial; 4 cards show at once, swipe the row for the rest) and ONLINE tab (Classic, Ranked, Battle Chess: coming soon).
 ##  - SETUP (Journey / Arena): players -> difficulty (Journey: set by the trophies until every continent is open) -> continent -> START MATCH. There is no faction choice here: the
 ##    faction (and its King) is chosen in Card Hub -> Deck -> Faction; locked factions cannot be picked.
 ## Journey = 1vs1 trophy road: a win earns trophies, a defeat loses some, and the trophies open the continents. Every continent has
@@ -14,7 +14,7 @@ const BATTLE_SCENE := "res://scenes/battle_board/battle_board.tscn"
 const MENU_SCENE := "res://scenes/main_menu/main_menu.tscn"
 const AFK_SCENE := "res://scenes/afk_base/afk_base.tscn"
 const CARD_MAX_H := 470.0
-const CARDS_VISIBLE_WIDE := 5  # on wide screens (20:9 phones, tablets in landscape) 5 cards fit as comfortably as 4 do on 16:9, so AFK Base is not hidden
+const CARDS_VISIBLE_WIDE := 5  # on wide screens (20:9 phones, tablets in landscape) 5 cards fit as comfortably as 4 do on 16:9, so Facilities is not hidden
 const WIDE_ROW_PX := 1450.0  # row width from which CARDS_VISIBLE_WIDE applies
 const CARDS_VISIBLE := 4  # mode cards on screen at once; the rest is reached by swiping the row sideways  # on tall screens (tablets) the mode cards stop growing and are centred instead
 
@@ -237,7 +237,7 @@ func _offline_cards() -> Array:
 			"desc": "Buy units, build a formation and watch the armies fight on the 8x8 board. No land, pure battle.",
 			"chips": ["8 x 8", "Auto battle"],  # the status line below already says it earns Aether Coins; a third chip wrapped the row and pushed the hub past 720 px
 			"status": "Win +%d to +%d  -  Loss +%d to +%d Aether Coins (by difficulty)" % [ShopSystem.PRACTICE_WIN_BY_DIFF["easy"], ShopSystem.PRACTICE_WIN_BY_DIFF["hard"], ShopSystem.PRACTICE_LOSS_BY_DIFF["easy"], ShopSystem.PRACTICE_LOSS_BY_DIFF["hard"]]},
-		{"id": "afk", "icon": "knight", "title": "AFK BASE", "sub": "Idle  \u00b7  Upgrades",
+		{"id": "afk", "icon": "queen", "title": "FACILITIES", "sub": "Idle  \u00b7  Upgrades",
 			"desc": "Build and upgrade support facilities that earn Coins, XP, Fragments, Chips, Crystals and Tickets while you are away.",
 			"chips": ["Idle income", "Upgrades"], "status": AfkSystem.status_line()},
 		{"id": "tutorial", "icon": "pawn", "title": "TUTORIAL", "sub": "10 rounds  ·  1 vs 1",

@@ -1,5 +1,5 @@
 extends Control
-## AFK Base screen (New Match > Offline > AFK Base): support facilities that keep producing while the game is closed.
+## Facilities screen, the AFK base (New Match > Offline > Facilities): support facilities that keep producing while the game is closed.
 ## Rules and numbers live in AfkSystem. Each card shows level, production per hour, the stock waiting (with a bar) and the buttons
 ## Collect and Upgrade (paid with Aether Coins). COLLECT ALL empties every stock at once.
 
@@ -26,7 +26,7 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	root.add_child(head)
-	head.add_child(UiTheme.make_label("AFK BASE", 36, UiTheme.COL_GOLD))
+	head.add_child(UiTheme.make_label("FACILITIES", 36, UiTheme.COL_GOLD))
 	var wallet := HFlowContainer.new()
 	wallet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	wallet.alignment = FlowContainer.ALIGNMENT_END
