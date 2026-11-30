@@ -72,7 +72,7 @@ func _test_shop() -> void:
 	var k := ShopSystem.card_by_id("champion_nocthyr")
 	check(ShopSystem.is_king_card(k) and ShopSystem.crystal_price(k) == 12 and ShopSystem.fragment_price(k) == 1000, "a King is priced as a Legendary card (12 crystals / 1000 fragments)")
 	check(ShopSystem.buy("champion_nocthyr") == "Not enough Crystals.", "buying a King needs Crystals")
-	SaveManager.data["wallet"]["crystals"] = 30
+	SaveManager.data["wallet"]["crystals"] = 36  # exactly 3 King copies at 12 each
 	check(ShopSystem.buy("champion_nocthyr") == "" and SaveManager.king_b("champion_nocthyr") == 1, "buying a new King gives B1")
 	check(ShopSystem.buy("champion_nocthyr") == "" and SaveManager.king_b("champion_nocthyr") == 2, "buying it again gives B2")
 	check(ShopSystem.buy("champion_nocthyr") == "" and SaveManager.king_b("champion_nocthyr") == 3, "and B3")
