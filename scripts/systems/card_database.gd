@@ -70,7 +70,7 @@ static func set_continent(id: String) -> void:
 
 ## The 15 unit archetypes exist on every continent. Each Pawn has a faction "slot" (0..3);
 ## on another continent the Pawn belongs to that continent's faction in the same slot and its
-## name is prefixed with the faction.
+## name comes from "pawn_names" of cards.json (fallback: prefixed with the faction).
 ## The 7 other pieces (Rook x2, Knight x2, Bishop x2, Queen) have slot -1 and belong to ONE faction of ONE continent
 ## (fields "faction" and "continent"): every faction has its own 7 (own names, skills, skill numbers, buffs and
 ## slightly different HP / ATK around the base values of SLOT_BASE). A card without "continent" (the Pawns) exists on every continent.
@@ -90,7 +90,7 @@ static func _resolved(continent_id: String) -> Dictionary:
 			var f: Dictionary = facs[int(raw.get("slot", 0))]
 			u["faction"] = f["id"]
 			u["base_name"] = raw["name"]
-			u["name"] = "%s %s" % [f["name"], raw["name"]]
+			u["name"] = String(((GameData.cards.get("pawn_names", {}) as Dictionary).get(continent_id, {}) as Dictionary).get(String(raw["id"]), "%s %s" % [f["name"], raw["name"]]))  # own Pawn names per continent (cards.json "pawn_names"), the faction prefix is only the fallback
 		list.append(u)
 		map[u["id"]] = u
 	_cache[continent_id] = {"list": list, "map": map}

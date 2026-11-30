@@ -1,26 +1,27 @@
 extends Control
 ## New Match. Two views in one scene:
-##  - HUB: OFFLINE tab (Journey, Arena, Chaos, Battle Chess, Facilities, Tutorial; 4 cards show at once, swipe the row for the rest) and ONLINE tab (Classic, Ranked, Battle Chess: coming soon).
+##  - HUB: OFFLINE tab (Journey, Arena, Chaos, Battle Chess, Origin Chess, Facilities, Tutorial; 4 cards show at once, swipe the row for the rest) and ONLINE tab (Classic, Ranked, Battle Chess, Origin Chess: coming soon).
 ##  - SETUP (Journey / Arena): players -> difficulty (Journey: set by the trophies until every continent is open) -> continent -> START MATCH. There is no faction choice here: the
 ##    faction (and its King) is chosen in Card Hub -> Deck -> Faction; locked factions cannot be picked.
 ## Journey = 1vs1 trophy road: a win earns trophies, a defeat loses some, and the trophies open the continents. Every continent has
 ## all 3 AI levels (Easy -> Normal -> Hard by trophies, shown in a table); once the last continent is open the level is picked freely.
 ## Chaos = the same free match on the 40-tile board (it is an Arena setup with GameSession.chaos_mode).
 ## Arena = free match (1vs1, 2vs2, 4 player) on open continents, unlocks nothing.
-## Battle Chess opens the 8x8 auto-battle (pays Aether Coins); Tutorial starts the guided match.
+## Battle Chess opens the 8x8 auto-battle (pays Aether Coins); Origin Chess (right of it) is plain chess against the AI; Tutorial starts the guided match.
 
 const BOARD_SCENE := "res://scenes/territory_board/territory_board.tscn"
 const BATTLE_SCENE := "res://scenes/battle_board/battle_board.tscn"
 const MENU_SCENE := "res://scenes/main_menu/main_menu.tscn"
 const AFK_SCENE := "res://scenes/afk_base/afk_base.tscn"
+const ORIGIN_CHESS_SCENE := "res://scenes/origin_chess/origin_chess.tscn"
 const CARD_MAX_H := 470.0
 const CARDS_VISIBLE_WIDE := 5  # on wide screens (20:9 phones, tablets in landscape) 5 cards fit as comfortably as 4 do on 16:9, so Facilities is not hidden
 const WIDE_ROW_PX := 1450.0  # row width from which CARDS_VISIBLE_WIDE applies
 const CARDS_VISIBLE := 4  # mode cards on screen at once; the rest is reached by swiping the row sideways  # on tall screens (tablets) the mode cards stop growing and are centred instead
 
 const ACCENT := {
-	"journey": Color("e0b64a"), "arena": Color("e0644f"), "chaos": Color("d94fa3"), "battle_chess": Color("3fb5a3"), "afk": Color("e8a23a"), "tutorial": Color("69c46d"),
-	"classic": Color("6f8fd6"), "ranked": Color("b07ad6"), "online_chess": Color("5fa8c8"),
+	"journey": Color("e0b64a"), "arena": Color("e0644f"), "chaos": Color("d94fa3"), "battle_chess": Color("3fb5a3"), "origin_chess": Color("a8b8d8"), "afk": Color("e8a23a"), "tutorial": Color("69c46d"),
+	"classic": Color("6f8fd6"), "ranked": Color("b07ad6"), "online_chess": Color("5fa8c8"), "online_origin_chess": Color("a8b8d8"),
 }
 
 ## Arena player formats: label, caption, GameSession.mode, number of AI opponents.
@@ -237,6 +238,9 @@ func _offline_cards() -> Array:
 			"desc": "Buy units, build a formation and watch the armies fight on the 8x8 board. No land, pure battle.",
 			"chips": ["8 x 8", "Auto battle"],  # the status line below already says it earns Aether Coins; a third chip wrapped the row and pushed the hub past 720 px
 			"status": "Win +%d to +%d  -  Loss +%d to +%d Aether Coins (by difficulty)" % [ShopSystem.PRACTICE_WIN_BY_DIFF["easy"], ShopSystem.PRACTICE_WIN_BY_DIFF["hard"], ShopSystem.PRACTICE_LOSS_BY_DIFF["easy"], ShopSystem.PRACTICE_LOSS_BY_DIFF["hard"]]},
+		{"id": "origin_chess", "icon": "rook", "title": "ORIGIN CHESS", "sub": "Classic chess  \u00b7  vs AI",
+			"desc": "The real game of chess on the 8x8 board, with every rule: castling, en passant, promotion, checkmate. Pick a level and a side.",
+			"chips": ["Real rules", "3 levels"], "status": "Pure chess  -  no wager"},
 		{"id": "afk", "icon": "queen", "title": "FACILITIES", "sub": "Idle  \u00b7  Upgrades",
 			"desc": "Build and upgrade support facilities that earn Coins, XP, Fragments, Chips, Crystals and Tickets while you are away.",
 			"chips": ["Idle income", "Upgrades"], "status": AfkSystem.status_line()},
@@ -258,6 +262,9 @@ func _online_cards() -> Array:
 		{"id": "online_chess", "icon": "rook", "title": "BATTLE CHESS", "sub": "Online 8 x 8",
 			"desc": "Send your army into the 8x8 auto battle against a real opponent.",
 			"chips": ["8 x 8", "PvP"], "status": "COMING SOON"},
+		{"id": "online_origin_chess", "icon": "rook", "title": "ORIGIN CHESS", "sub": "Online chess  \u00b7  PvP",
+			"desc": "The real game of chess against a real opponent, with every rule: castling, en passant, promotion, checkmate.",
+			"chips": ["Real rules", "PvP"], "status": "COMING SOON"},
 	]
 
 
@@ -288,6 +295,8 @@ func _on_card(id: String) -> void:
 			_show_setup("arena")
 		"battle_chess":
 			_ask_battle_wager()
+		"origin_chess":
+			get_tree().change_scene_to_file(ORIGIN_CHESS_SCENE)
 		"afk":
 			get_tree().change_scene_to_file(AFK_SCENE)
 		"tutorial":

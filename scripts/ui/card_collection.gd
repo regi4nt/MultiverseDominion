@@ -219,11 +219,15 @@ func _is_owned(c: Dictionary) -> bool:
 		return _faction_open(c) and SaveManager.owns_king(id)
 	if not CardDatabase.is_support(id) and not _faction_open(c):
 		return false
+	if AfkSystem.is_hired(id):  # a unit card that works in a Facility cannot be played
+		return false
 	return SaveManager.owned_count(id) > 0
 
 
 func _lock_note(c: Dictionary) -> String:
 	var id := String(c["id"])
+	if AfkSystem.is_hired(id):
+		return "\n\n[color=#e8a23a]Employed in %s (Facilities). Dismiss it there to play this card again.[/color]" % String(AfkSystem.get_facility(AfkSystem.hired_at(id)).get("name", "a facility"))
 	var fac := String(GameData.get_champion(id).get("faction", "")) if CardDatabase.is_king(id) else String(c.get("faction", ""))
 	for cont in GameData.continents:
 		for f in cont.get("factions", []):
@@ -271,7 +275,8 @@ func _describe(id: String) -> String:
 			s["name"], s["category"], String(s["rarity"]).capitalize(), s["uses"], s["description"], s["effect"], owned]
 	var u := CardDatabase.get_unit(id)
 	var lock_note := ""
-	if not CardDatabase.is_support(id) and not _faction_open(u):
+	var hired := AfkSystem.is_hired(id)
+	if not CardDatabase.is_support(id) and (not _faction_open(u) or hired):
 		lock_note = _lock_note(u)
 	var copies: Array = GameData.b("star_copies")
 	var lines := ""
@@ -280,7 +285,7 @@ func _describe(id: String) -> String:
 		lines += "%d-star (%d cards): HP %d  ATK %d\n" % [st, copies[st - 1], stt["hp"], stt["atk"]]
 	return "[color=#d4af37][b]%s[/b][/color]\n%s %s - %s - %s\nCapacity cost: %d\n%s\n\n%s\n\n[b]%s:[/b] %s%s\n\nOwned copies: %d / %d" % [
 		u["name"], "All factions" if CardDatabase.is_shared(u) else String(u["faction"]).capitalize(), String(u["chess"]).capitalize(), u["role"], String(u["rarity"]).capitalize(),
-		CardDatabase.capacity_cost(u["chess"]), ChessMove.describe(String(u["chess"])), lines, u["skill"]["name"], u["skill"]["desc"], _buff_text(id), owned if _faction_open(u) else 0, int(GameData.b("unit_copies"))] + lock_note
+		CardDatabase.capacity_cost(u["chess"]), ChessMove.describe(String(u["chess"])), lines, u["skill"]["name"], u["skill"]["desc"], _buff_text(id), owned if _faction_open(u) and not hired else 0, int(GameData.b("unit_copies"))] + lock_note
 
 
 
@@ -349,6 +354,9 @@ func _show_tab(which: String, record := true) -> void:
 	_deck_view.visible = (which == "deck")
 	_lineup_view.visible = (which == "lineup")
 	_info_view.visible = (which == "info")
+	if _deck_cont_pick != null:  # the continent filter belongs to the Deck tab only
+		_deck_cont_pick.visible = (which == "deck")
+		_deck_cont_label.visible = (which == "deck")
 	if which == "lineup":
 		_refresh_lineup()
 	if _tab_buttons.has(which):
@@ -624,6 +632,7 @@ const TILE_H := 92.0   # tile height in the collection grid
 
 var _deck_continent: String = ""
 var _deck_cont_pick: OptionButton
+var _deck_cont_label: Label  # "Deck for:" (the continent filter is only shown on the Deck tab)
 var _pool_tab: String = "units"  # units | supports | king
 var _pool_faction: String = "all"
 var _pool_cat: String = "Creation"
@@ -756,7 +765,7 @@ func _say(text: String, ok: bool = false) -> void:
 
 ## Problems that stop the deck from being saved (Deck.validate + the editor needs all 15 unit slots filled).
 func _deck_errors() -> Array[String]:
-	var errors := deck.validate(SaveManager.data["collection"])
+	var errors := deck.validate(SaveManager.playable_collection())
 	if deck.unit_ids.size() != UNIT_SLOTS and not errors.any(func(e): return String(e).begins_with("Unit cards")):
 		errors.append("Unit cards: %d / %d." % [deck.unit_ids.size(), UNIT_SLOTS])
 	return errors
@@ -788,7 +797,8 @@ func _build_deck_continent_pick(parent: Control) -> void:
 	var playable: Array = GameData.continents.filter(func(c): return c.get("playable", false))
 	if playable.size() < 2:
 		return
-	parent.add_child(UiTheme.make_label("Deck for:", 18, UiTheme.COL_MUTED))
+	_deck_cont_label = UiTheme.make_label("Deck for:", 18, UiTheme.COL_MUTED)
+	parent.add_child(_deck_cont_label)
 	_deck_cont_pick = OptionButton.new()
 	_deck_cont_pick.custom_minimum_size = Vector2(240, 48)
 	_deck_cont_pick.add_theme_font_size_override("font_size", 18)
@@ -896,14 +906,14 @@ func _pool_continent_ids() -> Array[String]:
 	return out
 
 
-## Units tab: the only filter is the faction (factions of every open continent); no continent selector.
+## Units tab: the only filter is the faction. The faction chips follow the continent chosen in "Deck for:" (its 4 factions, so their
+## names change with the continent); "All" still lists the cards of every open continent so a deck can mix continents.
 func _pool_units() -> void:
 	var conts := _pool_continent_ids()
 	var group := ButtonGroup.new()
 	_filter_chip(_pool_filter_row, "All", _pool_faction == "all", _on_pool_faction.bind("all"), group)
-	for cid in conts:
-		for f in GameData.get_continent(cid).get("factions", []):
-			_filter_chip(_pool_filter_row, String(f["name"]), _pool_faction == String(f["id"]), _on_pool_faction.bind(String(f["id"])), group)
+	for f in GameData.get_continent(_source_continent()).get("factions", []):
+		_filter_chip(_pool_filter_row, String(f["name"]), _pool_faction == String(f["id"]), _on_pool_faction.bind(String(f["id"])), group)
 	var units: Array = []
 	var seen := {}  # the 8 Pawns exist on every continent (same ids): list each once
 	for cid in conts:
@@ -918,7 +928,7 @@ func _pool_units() -> void:
 	var grid := _new_grid(_pool_box, 5)
 	for u in units:
 		var v := CardView.new()
-		v.setup_compact(u, false, SaveManager.owned_count(String(u["id"])), TILE_H)
+		v.setup_compact(u, false, SaveManager.playable_count(String(u["id"])), TILE_H)
 		v.tooltip_text = "%s  (%s)\n%s: %s" % [u["name"], _faction_name(String(u["faction"])), u["skill"]["name"], u["skill"]["desc"]]
 		v.pressed.connect(_toggle_unit)
 		grid.add_child(v)
@@ -1033,6 +1043,9 @@ func _toggle_unit(id: String) -> void:
 		return
 	if deck.unit_ids.has(id):
 		deck.unit_ids.erase(id)
+	elif AfkSystem.is_hired(id):
+		_say("That unit card is employed in Facilities. Dismiss it there to play it.")
+		return
 	elif SaveManager.owned_count(id) < 1:
 		_say("That unit card is locked. Get it in the Shop (Card Gacha / Buy Card).")
 		return
@@ -1112,7 +1125,7 @@ func _on_reset() -> void:
 	var d := Deck.create_default()
 	d.champion_id = deck.champion_id
 	d.continent_id = _deck_continent
-	d.owned_filter = SaveManager.data["collection"]  # locked unit cards are not part of the default
+	d.owned_filter = SaveManager.playable_collection()  # locked / employed unit cards are not part of the default
 	d.unit_ids = d.effective_unit_ids()
 	deck = d
 	_pending = ""

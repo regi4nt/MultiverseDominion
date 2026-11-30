@@ -11,6 +11,13 @@ func on_back_requested() -> void:
 	_quit_dialog.popup_centered(Vector2i(460, 160))
 
 
+## Where the "Downloading update" strip goes: right under the profile card (see UpdateCheck._place_pill).
+func pill_anchor() -> Rect2:
+	if _profile_card != null and is_instance_valid(_profile_card) and _profile_card.is_inside_tree():
+		return _profile_card.get_global_rect()
+	return Rect2()
+
+
 func _ready() -> void:
 	theme = UiTheme.get_theme()
 	add_child(UiTheme.make_background())

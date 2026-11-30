@@ -53,6 +53,35 @@ func _ready() -> void:
 	check(EventHub.seconds_to_reset() > 0 and EventHub.seconds_to_reset() <= 86400, "reset countdown")
 	ChestSystem.time_offset = 0
 
+	# weekly / monthly / season missions
+	SaveManager.data["events"] = {}
+	for per in ["weekly", "monthly", "season"]:
+		var pm := EventHub.missions(per)
+		check(pm.size() == int(EventHub.PERIOD_COUNT[per]), "%s: %d missions" % [per, int(EventHub.PERIOD_COUNT[per])])
+		var seen := {}
+		for m in pm:
+			seen[m["id"]] = true
+		check(seen.size() == pm.size(), "%s: no duplicate missions" % per)
+		check(str(pm.map(func(m): return m["id"])) == str(EventHub.missions(per).map(func(m): return m["id"])), "%s: same list all period" % per)
+		var pool_ok := true
+		for m in EventHub._pool_of(per):
+			if not (m["reward"] is Dictionary) or int(m["target"]) < 1 or not EventHub.find(String(m["id"]), "daily").is_empty():
+				pool_ok = false
+		check(pool_ok, "%s: pool entries valid" % per)
+		var pm0: Dictionary = pm[0]
+		check(not EventHub.can_claim(pm0, per), "%s: not claimable at 0 progress" % per)
+		EventHub.track(String(pm0["metric"]), int(pm0["target"]))
+		check(EventHub.can_claim(pm0, per), "%s: claimable once the target is reached" % per)
+		check(EventHub.claim(String(pm0["id"]), per)["ok"] and not EventHub.can_claim(pm0, per), "%s: claim pays once" % per)
+		check(EventHub.claim(String(pm0["id"]), per)["ok"] == false, "%s: no double claim" % per)
+		check(EventHub.seconds_to_reset(per) > 0, "%s: reset countdown" % per)
+	# a long time later the weekly / monthly / season progress starts over
+	var wk0: Dictionary = EventHub.missions("weekly")[0]
+	EventHub.track(String(wk0["metric"]), int(wk0["target"]))
+	ChestSystem.time_offset = 400 * 86400
+	check(EventHub.metric_value(String(wk0["metric"]), "weekly") == 0 and EventHub.metric_value(String(wk0["metric"]), "monthly") == 0 and EventHub.metric_value(String(wk0["metric"]), "season") == 0, "weekly, monthly and season progress reset after the period")
+	ChestSystem.time_offset = 0
+
 	# hooks
 	SaveManager.data["events"] = {}
 	var w0 := int(SaveManager.data["stats"]["wins"])
@@ -217,7 +246,7 @@ func _ready() -> void:
 	add_child(screen)
 	await get_tree().process_frame
 	check(screen._tab_buttons.keys() == ["mission", "achievement", "chest"], "three tabs: Mission, Achievement, Chests")
-	check(screen._lists["mission"].get_child_count() == 5, "Mission tab lists 5 missions")
+	check(screen._lists["mission"].get_child_count() == 4 + 5 + 5 + 5 + 5 and screen._section_heads.size() == 4, "Mission tab: Daily, Weekly, Monthly and Season sections in one list (4 headers + 20 missions)")
 	screen._show_tab("achievement")
 	await get_tree().process_frame
 	var ach_rows := 0

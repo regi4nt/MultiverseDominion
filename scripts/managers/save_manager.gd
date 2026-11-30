@@ -36,7 +36,7 @@ func default_data() -> Dictionary:
 		"chests": {"slots": [null, null, null, null], "opened": 0, "storage": [], "drops": 0, "limit_at": 0},  # Arena reward chests (see ChestSystem): 4 slots, each null or {grade, start, ready}
 		"events": {},  # Missions + Achievements (see EventHub)
 		"story_seen": [],  # Journey story: ids of the pages (prologue, continent ids, epilogue) the player has already opened (see StorySystem)
-		"afk": {"levels": {}, "stock": {}, "last": 0.0},  # AFK Base (see AfkSystem): facility levels, uncollected stock, time of the last update
+		"afk": {"levels": {}, "stock": {}, "workers": {}, "last": 0.0},  # AFK Base (see AfkSystem): facility levels, uncollected stock, employed unit card per facility, time of the last update
 		"trophies": 0,  # Journey trophy road: a win raises it, a defeat lowers it; continents open at their unlock_trophies
 	}
 
@@ -776,6 +776,19 @@ func owned_count(card_id: String) -> int:
 	return int(data["collection"].get(card_id, 0))
 
 
+## Copies the player can PLAY: the owned copies, but 0 for a unit card employed in a Facility (see AfkSystem workers).
+func playable_count(card_id: String) -> int:
+	return 0 if AfkSystem.is_hired(card_id) else owned_count(card_id)
+
+
+## The collection without the unit cards employed in Facilities: what decks and lineups may use (Deck.owned_filter / Deck.validate).
+func playable_collection() -> Dictionary:
+	var c: Dictionary = (data["collection"] as Dictionary).duplicate()
+	for id in AfkSystem.hired_ids():
+		c[id] = 0
+	return c
+
+
 ## True when the faction can be played: its continent was unlocked in Journey (the starting factions are always open).
 func can_use_faction(faction_id: String) -> bool:
 	var f := GameData.find_faction(faction_id)
@@ -817,7 +830,7 @@ func get_deck(continent_id: String = "") -> Deck:
 	var deck := Deck.from_dict({"champion": main.get("champion", "champion_solvaris"), "supports": main.get("supports", []),
 		"continent": cid, "units": ubc.get(src, []), "lineup": lbc.get(cid, lbc.get(src, [])),
 		"support_lineup": main.get("support_lineup", [])})
-	deck.owned_filter = data["collection"]
+	deck.owned_filter = playable_collection()  # a unit card that works in a Facility is not playable
 	deck.sanitize_units()
 	deck.sanitize_owned()
 	deck.lineup = deck.valid_lineup()

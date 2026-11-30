@@ -23,6 +23,21 @@ static func _l(ci: CanvasItem, a: Vector2, b: Vector2, r: Rect2, col: Color, w: 
 	ci.draw_line(r.position + a * r.size, r.position + b * r.size, col, w)
 
 
+## Centre of each silhouette's visible bounding box inside its unit rect (the drawings are not symmetric in the rect:
+## a king sits higher than a rook, a knight a little right). Used to centre a piece on a square / inside a token.
+const PIECE_CENTER := {
+	"pawn": Vector2(0.5, 0.485), "rook": Vector2(0.5, 0.51), "knight": Vector2(0.51, 0.51),
+	"bishop": Vector2(0.5, 0.46), "queen": Vector2(0.5, 0.4925), "king": Vector2(0.5, 0.455),
+}
+
+
+## Same as draw_piece, but the VISIBLE silhouette (not the rect) is centred on `center`; `side` is the rect's side.
+static func draw_piece_centered(ci: CanvasItem, kind: String, center: Vector2, side: float, col: Color, detail: Color) -> void:
+	var c: Vector2 = PIECE_CENTER.get(kind, Vector2(0.5, 0.5))
+	var r := Rect2(center - c * side, Vector2(side, side))
+	draw_piece(ci, kind, r, col, detail)
+
+
 ## kind: pawn | rook | knight | bishop | queen | king
 static func draw_piece(ci: CanvasItem, kind: String, r: Rect2, col: Color, detail: Color) -> void:
 	match kind:

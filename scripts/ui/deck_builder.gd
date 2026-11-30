@@ -136,14 +136,14 @@ func _on_reset() -> void:
 
 
 func _on_save() -> void:
-	if deck.validate(SaveManager.data["collection"]).is_empty():
+	if deck.validate(SaveManager.playable_collection()).is_empty():
 		SaveManager.set_deck(deck)
 		_message.text = ""
 		_summary.text += "\n[color=#59cd90]Deck saved.[/color]"
 
 
 func _refresh() -> void:
-	var errors := deck.validate(SaveManager.data["collection"])
+	var errors := deck.validate(SaveManager.playable_collection())
 	var ch := GameData.get_champion(deck.champion_id)
 	_summary.text = "[color=#d4af37][b]Battle Deck[/b][/color]\nChampion: %s\nUnit cards: 135 (15 types x 9, fixed)\nSupport: %d / %d\nTotal: %d / %d" % [
 		ch.get("name", "?"), deck.support_ids.size(), int(GameData.b("deck_support")), deck.card_list().size(), int(GameData.b("deck_total"))]

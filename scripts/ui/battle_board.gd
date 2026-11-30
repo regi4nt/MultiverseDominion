@@ -45,6 +45,7 @@ var prep_panel: VBoxContainer  # right column, preparation part (buttons)
 var prep_left: VBoxContainer  # left column, preparation part (shop + bench)
 var battle_left: VBoxContainer  # left column, battle part (log)
 var battle_panel: VBoxContainer
+var battle_scroll: ScrollContainer  # holds battle_panel (show / hide THIS one)
 var battle_status: Label
 var support_box: VBoxContainer
 var energy_label: Label
@@ -66,6 +67,7 @@ var _mission_panel: PanelContainer  # ONE mission box under the synergies (same 
 var _mission_text: RichTextLabel
 var _duel_msg: String = ""
 var _tip_panel: PanelContainer = null
+var _monster_panel: PanelContainer = null  # monster hunt: description of the wild monster over the enemy half (preparation only)
 var _tip_label: Label = null
 var _leave_dialog: UiDialog
 var _start_dialog: UiDialog
@@ -138,13 +140,15 @@ func _ready() -> void:
 	add_child(timer)
 	if not duel_context.is_empty():
 		if duel_context.has("monster"):  # monster hunt: the enemy is a wild monster, not a ruler
-			_duel_msg = "MONSTER at %s - %s" % [duel_context["tile"], MonsterSystem.summary(String(duel_context["monster"]), commander_star)]
+			_duel_msg = "MONSTER at %s" % duel_context["tile"]  # its description sits on the empty enemy half of the board (_build_monster_info), not in this narrow column
 		else:
 			var o: PlayerState = duel_context["opponent"]
 			_duel_msg = "DUEL at %s - you %s %s." % [duel_context["tile"], "attack" if duel_context["human_attacks"] else "defend against", o.display_name]
 		if _own_monster_id() != "":
 			_duel_msg += "  Monster card: %s joins your King in Last Stand." % GameData.get_monster(_own_monster_id()).get("name", "?")
 	_msg("")
+	if duel_context.has("monster"):
+		_build_monster_info(MonsterSystem.summary(String(duel_context["monster"]), commander_star))
 	if bool(duel_context.get("tutorial", false)):
 		_build_tip()
 		_set_tip(TutorialGuide.BATTLE["prep"])
@@ -165,6 +169,25 @@ func _build_tip() -> void:
 	_tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tip_panel.add_child(_tip_label)
+
+
+## Monster hunt: the wild monster's description (stats, buff, King+, skill) is drawn over the empty ENEMY half of the board during preparation
+## (it used to be a long text in the narrow side column). It disappears when the fight starts: the monster itself is then on that half.
+func _build_monster_info(text: String) -> void:
+	if text == "":
+		return
+	_monster_panel = PanelContainer.new()
+	_monster_panel.add_theme_stylebox_override("panel", UiTheme.make_box(Color(0.16, 0.12, 0.31, 0.95), UiTheme.COL_GOLD, 2, 10))
+	_monster_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid.add_child(_monster_panel)
+	_monster_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_monster_panel.offset_left = 14
+	_monster_panel.offset_right = -14
+	_monster_panel.offset_top = 14
+	var l := UiTheme.make_label(text, 15, UiTheme.COL_GOLD)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_monster_panel.add_child(l)
 
 
 func _set_tip(text: String) -> void:
@@ -330,8 +353,13 @@ func _build_ui() -> void:
 	battle_panel = VBoxContainer.new()
 	battle_panel.add_theme_constant_override("separation", 6)
 	battle_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	battle_panel.visible = false
-	right.add_child(battle_panel)
+	battle_scroll = UiTheme.make_scroll()  # safety net: a long King passive / Support hand scrolls instead of making the column taller than the screen
+	battle_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	battle_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	battle_scroll.visible = false
+	right.add_child(battle_scroll)
+	battle_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	battle_scroll.add_child(battle_panel)
 	var speeds := HBoxContainer.new()  # Pause / 1x / 2x / 4x: bottom-left corner, under the King / Support hand
 	speeds.add_theme_constant_override("separation", 6)
 	var sg := ButtonGroup.new()
@@ -627,7 +655,8 @@ func _refresh_mission() -> void:
 		return
 	var show_king := _cmd != null and _series != "single" and duel_context.is_empty()
 	var show_cont := not _bm.is_empty() and duel_context.is_empty()
-	_mission_panel.visible = show_king or show_cont
+	# Hidden during the fight: the box is ~130 px tall, and with it the right column could be taller than the screen (the board then "zoomed").
+	_mission_panel.visible = (show_king or show_cont) and phase != "battle"
 	if not _mission_panel.visible:
 		return
 	var gold := "#" + UiTheme.COL_GOLD.to_html(false)
@@ -958,6 +987,9 @@ func _on_start_battle() -> void:
 	engine.setup({"seed": rng.randi(), "ai_supports": [false, true], "manual_king": [true, false], "king_skill_locked": [_king_skill_locked(), false], "terrain": terrain, "sides": [
 		own_cfg, enemy_cfg]})
 	phase = "battle"
+	if _monster_panel != null:
+		_monster_panel.visible = false
+	_refresh_mission()  # hides the mission box for the fight
 	_set_tip(TutorialGuide.BATTLE["fight"])
 	bench_gap.custom_minimum_size = bench_grid.get_combined_minimum_size()  # keep the bench row's space: the board must not grow ("zoom") or move when the fight starts
 	for col in side_cols:  # and keep the columns' width (measured while the preparation panels are still shown)
@@ -968,7 +1000,7 @@ func _on_start_battle() -> void:
 	bench_gap.visible = true
 	bench_grid.visible = false
 	prep_actions.visible = false
-	battle_panel.visible = true
+	battle_scroll.visible = true
 	battle_left.visible = true
 	_mate_side = -1  # new battle: no CHECKMATE yet
 	grid.show_engine(engine)
@@ -1029,6 +1061,8 @@ func _on_tick() -> void:
 				_mate_side = int(ev["side"])
 				await get_tree().create_timer(1.5).timeout
 				break
+		if not is_inside_tree():  # the player left the board (Menu) during the CHECKMATE pause
+			return
 		_show_result()
 
 
@@ -1457,11 +1491,12 @@ func _next_round() -> void:
 	engine = null
 	_bm_done = false  # a new round starts its Continent mission from 0
 	phase = "prep"
+	_refresh_mission()  # the mission box comes back for the next preparation
 	selected = null
 	selected_support = -1
 	log_view.clear()
 	_log_index = 0
-	battle_panel.visible = false
+	battle_scroll.visible = false
 	battle_left.visible = false
 	prep_panel.visible = true
 	prep_left.visible = true

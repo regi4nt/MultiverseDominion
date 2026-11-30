@@ -275,24 +275,29 @@ func _ready() -> void:
 
 	# --- Exchange (penukaran)
 	SaveManager.data["wallet"] = {"coins": 1000, "fragments": 0, "tickets": 0, "crystals": 0, "chips": 0}
-	check(ShopSystem.convert_currency("coins_ticket", 3) == "" and SaveManager.tickets() == 3 and SaveManager.coins() == 700, "coins -> tickets: 100 coins = 1 ticket")
+	check(ShopSystem.convert_currency("coins_ticket", 3) == "Unknown exchange." and SaveManager.tickets() == 0 and SaveManager.coins() == 1000, "coins can no longer be exchanged for tickets")
+	SaveManager.data["wallet"]["fragments"] = 160
+	check(ShopSystem.convert_currency("fragment_ticket", 3) == "" and SaveManager.tickets() == 3 and SaveManager.fragments() == 10, "fragments -> tickets: 50 fragments = 1 ticket")
+	check(ShopSystem.convert_currency("fragment_ticket", 1) == "Not enough Fragments.", "not enough fragments for another ticket")
+	SaveManager.data["wallet"]["fragments"] = 0
 	check(ShopSystem.convert_currency("ticket_crystal", 1) == "Unknown exchange." and SaveManager.crystals() == 0 and SaveManager.tickets() == 3, "tickets can no longer be exchanged for crystals")
-	check(ShopSystem.convert_currency("coins_chip", 2) == "" and SaveManager.chips() == 200 and SaveManager.coins() == 500, "coins -> chips: 100 coins = 100 chips")
-	check(ShopSystem.convert_currency("chip_coins", 2) == "" and SaveManager.chips() == 0 and SaveManager.coins() == 660, "chips -> coins: 100 chips = 80 coins (a round trip loses 20%)")
+	SaveManager.data["wallet"]["coins"] = 1000
+	check(ShopSystem.convert_currency("coins_chip", 2) == "" and SaveManager.chips() == 200 and SaveManager.coins() == 800, "coins -> chips: 100 coins = 100 chips")
+	check(ShopSystem.convert_currency("chip_coins", 2) == "" and SaveManager.chips() == 0 and SaveManager.coins() == 960, "chips -> coins: 100 chips = 80 coins (a round trip loses 20%)")
 	check(ShopSystem.convert_currency("chip_coins", 1) == "Not enough Chips.", "no chips left")
 	SaveManager.data["wallet"]["fragments"] = 25
-	check(ShopSystem.convert_currency("fragment_coins", 2) == "" and SaveManager.fragments() == 5 and SaveManager.coins() == 700, "fragments -> coins: 10 fragments = 20 coins")
-	check(ShopSystem.convert_currency("coins_fragment", 2) == "" and SaveManager.fragments() == 25 and SaveManager.coins() == 600, "coins -> fragments: 50 coins = 10 fragments")
-	check(not ShopSystem.can_convert("coins_ticket", 7) and ShopSystem.can_convert("coins_ticket", 6), "can_convert follows the balance")
+	check(ShopSystem.convert_currency("fragment_coins", 2) == "" and SaveManager.fragments() == 5 and SaveManager.coins() == 1000, "fragments -> coins: 10 fragments = 20 coins")
+	check(ShopSystem.convert_currency("coins_fragment", 2) == "" and SaveManager.fragments() == 25 and SaveManager.coins() == 900, "coins -> fragments: 50 coins = 10 fragments")
+	check(not ShopSystem.can_convert("fragment_ticket", 1) and ShopSystem.can_convert("coins_chip", 9) and not ShopSystem.can_convert("coins_chip", 10), "can_convert follows the balance")
 	var no_loop := true
 	for e in ShopSystem.EXCHANGES:
 		for back in ShopSystem.EXCHANGES:
 			if String(back["from"]) == String(e["to"]) and String(back["to"]) == String(e["from"]):
 				no_loop = no_loop and (float(e["to_n"]) / float(e["from_n"])) * (float(back["to_n"]) / float(back["from_n"])) < 1.0
 	check(no_loop, "exchanging back and forth never makes money")
-	var five := ["coins_ticket", "coins_fragment", "coins_chip", "fragment_coins", "chip_coins"]
+	var five := ["coins_fragment", "coins_chip", "fragment_coins", "fragment_ticket", "chip_coins"]
 	var ids: Array = ShopSystem.EXCHANGES.map(func(e): return String(e["id"]))
-	check(ids == five, "the five exchanges in order: coins/ticket, coins/fragment, coins/chip, fragment/coins, chip/coins")
+	check(ids == five, "the five exchanges in order: coins/fragment, coins/chip, fragment/coins, fragment/ticket (right under fragment/coins), chip/coins")
 
 	# --- Gamble: chips only
 	var grng := RandomNumberGenerator.new()

@@ -141,35 +141,38 @@ func _ready() -> void:
 	# --- Exchange tab
 	shop._show_tab("exchange")
 	await get_tree().process_frame
-	SaveManager.data["wallet"]["coins"] = 1000
+	SaveManager.data["wallet"]["fragments"] = 500
 	SaveManager.data["wallet"]["tickets"] = 0
 	shop._refresh()
-	ex._on_convert("coins_ticket", 5)
-	if SaveManager.tickets() != 5 or SaveManager.coins() != 500:
+	if ex.rows.has("coins_ticket") or not ex.rows.has("fragment_ticket"):
 		fails += 1
-		push_error("Exchange tab: 500 coins should become 5 tickets")
-	SaveManager.data["wallet"]["coins"] = 0
+		push_error("Exchange tab: tickets are bought with fragments only")
+	ex._on_convert("fragment_ticket", 5)
+	if SaveManager.tickets() != 5 or SaveManager.fragments() != 250:
+		fails += 1
+		push_error("Exchange tab: 250 fragments should become 5 tickets")
+	SaveManager.data["wallet"]["fragments"] = 0
 	shop._refresh()
-	if not (ex.rows["coins_ticket"]["convert"] as Button).disabled or (ex.rows["coins_ticket"]["slider"] as HSlider).editable:
+	if not (ex.rows["fragment_ticket"]["convert"] as Button).disabled or (ex.rows["fragment_ticket"]["slider"] as HSlider).editable:
 		fails += 1
 		push_error("Exchange row must be disabled without enough currency")
 	# slider with - / + beside it picks the packs
-	SaveManager.data["wallet"]["coins"] = 1000
+	SaveManager.data["wallet"]["fragments"] = 500
 	SaveManager.data["wallet"]["tickets"] = 0
 	shop._refresh()
-	var xs: HSlider = ex.rows["coins_ticket"]["slider"]
+	var xs: HSlider = ex.rows["fragment_ticket"]["slider"]
 	if xs.max_value != 10 or not xs.editable:
 		fails += 1
-		push_error("Exchange slider: 1000 coins = at most 10 packs of 100")
+		push_error("Exchange slider: 500 fragments = at most 10 packs of 50")
 	xs.value = 4
-	(ex.rows["coins_ticket"]["plus"] as Button).pressed.emit()
-	(ex.rows["coins_ticket"]["minus"] as Button).pressed.emit()
-	(ex.rows["coins_ticket"]["plus"] as Button).pressed.emit()
+	(ex.rows["fragment_ticket"]["plus"] as Button).pressed.emit()
+	(ex.rows["fragment_ticket"]["minus"] as Button).pressed.emit()
+	(ex.rows["fragment_ticket"]["plus"] as Button).pressed.emit()
 	if int(xs.value) != 5:
 		fails += 1
 		push_error("Exchange + / - should move the slider by one pack")
-	(ex.rows["coins_ticket"]["convert"] as Button).pressed.emit()
-	if SaveManager.tickets() != 5 or SaveManager.coins() != 500:
+	(ex.rows["fragment_ticket"]["convert"] as Button).pressed.emit()
+	if SaveManager.tickets() != 5 or SaveManager.fragments() != 250:
 		fails += 1
 		push_error("Exchange button should convert the packs chosen on the slider")
 	# --- Gamble tab: chips only

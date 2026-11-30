@@ -170,10 +170,10 @@ const DUPLICATE_FRAGMENTS := {"common": 10, "rare": 25, "epic": 60, "legendary":
 ## (5 / 6 / ~7 / ~7 duplicates of the same rarity).
 const FRAGMENT_PRICE := {"common": 50, "rare": 150, "epic": 400, "legendary": 1000}
 ## Crystals buy cards too (instead of coins): Support cards / unit cards, by rarity.
-const CRYSTAL_PRICE := {"common": 1, "rare": 2, "epic": 4, "legendary": 10}
+const CRYSTAL_PRICE := {"common": 2, "rare": 4, "epic": 8, "legendary": 12}
 ## Unit cards (the Shop sells every unit card except the starter ones): coins / fragments by rarity. Pawns are starter cards.
 const UNIT_FRAGMENT_PRICE := {"rare": 120, "epic": 300}
-const UNIT_CRYSTAL_PRICE := {"rare": 2, "epic": 4}
+const UNIT_CRYSTAL_PRICE := {"rare": 4, "epic": 8}
 ## What a pull costs: 1 Gacha Ticket per pull (the 10-pull costs 9 tickets).
 const TICKET_PULL := 1
 const TICKET_PULL10 := 9
@@ -444,12 +444,12 @@ static func pull_batch(count: int, rng: RandomNumberGenerator) -> Array:
 # ------------------------------------------------------------------ Exchange (penukaran)
 
 ## Currency exchanges: `from_n` of `from` become `to_n` of `to` per pack. Coins <-> chips and fragments <-> coins lose a little on the
-## round trip, so exchanging back and forth never makes money. Currency keys are the wallet keys.
+## round trip, so exchanging back and forth never makes money. Gacha Tickets can only be bought with Fragments (no coins -> ticket). Currency keys are the wallet keys.
 const EXCHANGES := [
-	{"id": "coins_ticket", "from": "coins", "from_n": 100, "to": "tickets", "to_n": 1},
 	{"id": "coins_fragment", "from": "coins", "from_n": 50, "to": "fragments", "to_n": 10},
 	{"id": "coins_chip", "from": "coins", "from_n": 100, "to": "chips", "to_n": 100},
 	{"id": "fragment_coins", "from": "fragments", "from_n": 10, "to": "coins", "to_n": 20},
+	{"id": "fragment_ticket", "from": "fragments", "from_n": 50, "to": "tickets", "to_n": 1},
 	{"id": "chip_coins", "from": "chips", "from_n": 100, "to": "coins", "to_n": 80},
 ]
 const CURRENCY_NAMES := {"coins": "Aether Coins", "fragments": "Fragments", "tickets": "Gacha Tickets", "crystals": "Crystals", "chips": "Chips"}
@@ -483,19 +483,21 @@ static func convert_currency(exchange_id: String, packs: int) -> String:
 # ------------------------------------------------------------------ Auction: bid for locked cards with Crystals
 
 const AUCTION_LOTS := 5  # cards on offer at the same time
-const AUCTION_VALUE_MULT := 1  # market value in Crystals = the Crystal price of the card x this (Crystal prices are small: 1 / 2 / 4 / 10)
+const AUCTION_VALUE := {"common": 1, "rare": 2, "epic": 4, "legendary": 6}  # market value in Crystals by rarity (Buy Card price: 2 / 4 / 8 / 12); a value of 0 would make a card free
 const AUCTION_OPEN := 0.4  # the first bid is 40% of the value (same as the Auction on the board)
 const AUCTION_STEP := 0.10  # every raise is 10% of the value
 const AUCTION_RIVAL_MIN := 0.6  # a rival's hidden limit is between 60% ...
 const AUCTION_RIVAL_MAX := 1.3  # ... and 130% of the value
 
 
-## What a card is worth at the Auction, in Crystals (its Buy-with-Crystals price: a lucky auction beats it, a bad one costs more).
+## What a card is worth at the Auction, in Crystals (by rarity, see AUCTION_VALUE; a lucky auction beats the Buy price, a bad one costs more).
 static func auction_value(card: Dictionary) -> int:
-	return crystal_price(card) * AUCTION_VALUE_MULT
+	return int(AUCTION_VALUE.get(String(card.get("rarity", "common")), 1))
 
 
 static func auction_open(card: Dictionary) -> int:
+	if auction_value(card) == 0:
+		return 0  # a Common card is free: the first bid is 0 and the rivals (limit 0) give up at once
 	return maxi(1, roundi(float(auction_value(card)) * AUCTION_OPEN))
 
 
@@ -513,15 +515,17 @@ static func auction_seconds_left() -> int:
 	return 3600 - (int(Time.get_unix_time_from_system()) % 3600)
 
 
-## The lots of one hour (ids): random locked Support cards and unit cards the Shop sells, never Common. Same lots for the whole
-## hour (`slot` = unix hour, see auction_slot), a new random set every hour.
+## The lots of one hour (ids): random Support cards (every rarity), unit cards the Shop sells and King cards, owned or not.
+## Same lots for the whole hour (`slot` = unix hour, see auction_slot), a new random set every hour.
+## A lot the player already owns pays out like a Gacha duplicate (see auction_win).
 static func auction_lots(slot: int) -> Array:
 	var pool: Array = []
-	for s in locked_supports():
-		if String(s.get("rarity", "common")) != "common":
-			pool.append(String(s["id"]))
-	for u in shop_units():
+	for s in CardDatabase.all_supports():
+		pool.append(String(s["id"]))
+	for u in shop_units("", false):
 		pool.append(String(u["id"]))
+	for k in shop_kings(false):
+		pool.append(String(k["id"]))
 	pool.sort()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("auction_%d" % slot)
@@ -542,16 +546,31 @@ static func auction_rival_reply(card: Dictionary, bid: int, limit: int) -> int:
 	return next if next <= limit else 0
 
 
-## The player wins the lot at `price`. Returns "" on success or the reason it failed.
+## Fragments a win of this lot gives instead of a new card (0 = the lot is new for the player, or a King below B3 that gains a B level).
+static func auction_dup_fragments(card_id: String) -> int:
+	var s := card_by_id(card_id)
+	if s.is_empty() or SaveManager.owned_count(card_id) == 0:
+		return 0
+	if is_king_card(s) and SaveManager.king_b(card_id) < SaveManager.KING_MAX_COPIES:
+		return 0
+	return int(DUPLICATE_FRAGMENTS[String(s.get("rarity", "common"))])
+
+
+## The player wins the lot at `price`. A new card is unlocked, a King gains a B level, a duplicate turns into Card Fragments
+## (like a Gacha duplicate). Returns "" on success or the reason it failed.
 static func auction_win(card_id: String, price: int) -> String:
 	var s := card_by_id(card_id)
 	if s.is_empty():
 		return "Unknown card."
-	if SaveManager.owned_count(card_id) > 0:
-		return "You already own this card."
+	var frags := auction_dup_fragments(card_id)
 	if not SaveManager.spend_currency("crystals", price):
 		return "Not enough Crystals."
-	SaveManager.unlock_card(card_id)
+	if frags > 0:
+		SaveManager.add_fragments(frags)
+	elif is_king_card(s):
+		_give_king_copy(card_id)
+	else:
+		SaveManager.unlock_card(card_id)
 	SaveManager.save_game()
 	return ""
 

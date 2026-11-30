@@ -271,7 +271,8 @@ static func _show_progress() -> void:
 		_progress_dlg.popup_centered(Vector2i(600, 0))
 
 
-## A small tappable strip at the bottom of the screen while the dialog is hidden (it follows the player across screens).
+## A small tappable strip while the dialog is hidden (it follows the player across screens). It is shown only on the main menu,
+## right under the profile card (the screen offers it through `pill_anchor()`); other screens hide it.
 static func _show_pill(text: String = "Downloading update  ...   (tap to open)", on_tap: Callable = Callable()) -> void:
 	_free_pill()
 	if _running == null or not is_instance_valid(_running):
@@ -280,18 +281,38 @@ static func _show_pill(text: String = "Downloading update  ...   (tap to open)",
 	_pill.layer = 55
 	var b := UiTheme.make_primary(text, 48)
 	b.theme = UiTheme.get_theme()
-	b.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	b.offset_top = -64.0
-	b.offset_bottom = -16.0
-	b.offset_left = -240.0
-	b.offset_right = 240.0
 	b.pressed.connect(on_tap if on_tap.is_valid() else _show_progress)
 	_pill_btn = b
 	_pill.add_child(b)
-	_running.get_tree().root.add_child(_pill)
+	var tree := _running.get_tree()
+	tree.root.add_child(_pill)
+	_place_pill()
+	tree.process_frame.connect(_place_pill)  # the screen can change under the pill (menu <-> match): follow it
+
+
+static func _place_pill() -> void:
+	if _pill_btn == null or not is_instance_valid(_pill_btn):
+		return
+	var b := _pill_btn
+	var scene := b.get_tree().current_scene
+	var r := Rect2()
+	if scene != null and scene.has_method("pill_anchor"):
+		r = scene.pill_anchor()
+	b.visible = r.size != Vector2.ZERO  # only the main menu shows it; the download keeps running on other screens
+	if not b.visible:
+		return
+	b.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	b.offset_left = r.position.x
+	b.offset_right = r.end.x  # same width as the profile card
+	b.offset_top = r.end.y + 8.0
+	b.offset_bottom = b.offset_top + 48.0
 
 
 static func _free_pill() -> void:
+	if _pill_btn != null and is_instance_valid(_pill_btn):
+		var tree := _pill_btn.get_tree()
+		if tree != null and tree.process_frame.is_connected(_place_pill):
+			tree.process_frame.disconnect(_place_pill)
 	if _pill != null and is_instance_valid(_pill):
 		_pill.queue_free()
 	_pill = null

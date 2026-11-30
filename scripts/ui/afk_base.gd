@@ -2,6 +2,8 @@ extends Control
 ## Facilities screen, the AFK base (New Match > Offline > Facilities): support facilities that keep producing while the game is closed.
 ## Rules and numbers live in AfkSystem. Each card shows level, production per hour, the stock waiting (with a bar) and the buttons
 ## Collect and Upgrade (paid with Aether Coins). COLLECT ALL empties every stock at once.
+## Every facility needs ONE employed unit card (the Worker button opens the picker): without it the facility does not work, and the
+## rarity of the card multiplies the output. An employed unit card cannot be played (decks / lineups) until it is dismissed.
 
 const MATCH_SETUP_SCENE := "res://scenes/match_setup/match_setup.tscn"
 const REFRESH_SECONDS := 1.0
@@ -9,7 +11,8 @@ const REFRESH_SECONDS := 1.0
 var _wallet_labels: Dictionary = {}
 var _info_label: Label
 var _toast_label: Label
-var _cards: Dictionary = {}  # facility id -> {level, rate, stock, bar, collect, upgrade}
+var _cards: Dictionary = {}  # facility id -> {level, rate, worker, stock, bar, collect, upgrade}
+var _picker: UiDialog = null
 var _collect_all: Button
 var _clock := 0.0
 
@@ -120,6 +123,12 @@ func _make_card(f: Dictionary) -> Control:
 	var rate_l := UiTheme.make_label("", 16, accent.lightened(0.2))
 	rate_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(rate_l)
+	var worker := UiTheme.make_button("", 48)  # the employed unit card (tap = pick / change / dismiss)
+	worker.name = "Worker"
+	worker.clip_text = true
+	worker.add_theme_font_size_override("font_size", 15)
+	worker.pressed.connect(_open_picker.bind(id))
+	v.add_child(worker)
 
 	var bar: ProgressBar = null
 	var stock_l: Label = null
@@ -144,14 +153,14 @@ func _make_card(f: Dictionary) -> Control:
 	upgrade.add_theme_font_size_override("font_size", 18)
 	upgrade.pressed.connect(_on_upgrade.bind(id))
 	v.add_child(upgrade)
-	_cards[id] = {"level": level_l, "rate": rate_l, "stock": stock_l, "bar": bar, "collect": collect, "upgrade": upgrade}
+	_cards[id] = {"level": level_l, "rate": rate_l, "worker": worker, "stock": stock_l, "bar": bar, "collect": collect, "upgrade": upgrade}
 	return card
 
 
 func _refresh() -> void:
 	for key in _wallet_labels:
 		(_wallet_labels[key] as Label).text = "%s %d" % [String(key).capitalize(), SaveManager.currency(key) if key != "coins" else SaveManager.coins()]
-	_info_label.text = "Facilities keep working while the game is closed. Each stock holds %s hours of production (raise it with the Storehouse), so come back and collect." % _hours_text(AfkSystem.hold_hours())
+	_info_label.text = "Employ one unit card in each facility so it can work (a rarer card gives more: Common x1, Rare x1.25, Epic x1.6, Legendary x2). An employed card cannot be played until you dismiss it. Facilities keep working while the game is closed; each stock holds %s hours of production (raise it with the Storehouse), so come back and collect." % _hours_text(AfkSystem.hold_hours())
 	var any_ready := false
 	for f in AfkSystem.facilities():
 		var id := String(f["id"])
@@ -159,17 +168,23 @@ func _refresh() -> void:
 		var lv := AfkSystem.level(id)
 		(c["level"] as Label).text = "Not built" if lv == 0 else "Level %d / %d" % [lv, AfkSystem.MAX_LEVEL]
 		var res := String(f["res"])
+		_refresh_worker(id, c["worker"] as Button, lv)
 		if res == "":
-			(c["rate"] as Label).text = "Holds %s h of production" % _hours_text(AfkSystem.hold_hours())
+			(c["rate"] as Label).text = "Holds %s h of production" % _hours_text(AfkSystem.hold_hours()) if AfkSystem.has_worker(id) or lv == 0 else "Holds %s h  -  needs a worker for the bonus" % _hours_text(AfkSystem.hold_hours())
 		else:
 			var rate := AfkSystem.rate_per_hour(id)
-			(c["rate"] as Label).text = "Not producing" if lv == 0 else "+%s %s / hour" % [_num(rate), AfkSystem.resource_label(res)]
+			var rate_text := "+%s %s / hour" % [_num(rate), AfkSystem.resource_label(res)]
+			if lv == 0:
+				rate_text = "Not producing"
+			elif not AfkSystem.has_worker(id):
+				rate_text = "Idle  -  needs a worker (would make +%s / hour)" % _num(float(f["rate"]) * float(lv))
+			(c["rate"] as Label).text = rate_text
 			var cap := AfkSystem.cap_of(id)
 			var bar: ProgressBar = c["bar"]
 			bar.max_value = maxf(cap, 1.0)
 			bar.value = AfkSystem.stock_of(id)
 			var n := AfkSystem.ready_of(id)
-			(c["stock"] as Label).text = "Waiting: %d / %d   (full: %s)" % [n, int(floor(cap)), AfkSystem.full_in_text(id)] if lv > 0 else "Build it to start producing"
+			(c["stock"] as Label).text = ("Waiting: %d / %d   (full: %s)" % [n, int(floor(cap)), AfkSystem.full_in_text(id)]) if lv > 0 and AfkSystem.has_worker(id) else ("Waiting: %d" % n if n > 0 else ("Assign a worker to start producing" if lv > 0 else "Build it to start producing"))
 			(c["collect"] as Button).disabled = n <= 0
 			if n > 0:
 				any_ready = true
@@ -182,6 +197,92 @@ func _refresh() -> void:
 			up.text = ("Build  -  %d G" if lv == 0 else "Upgrade  -  %d G") % cost
 			up.disabled = SaveManager.coins() < cost
 	_collect_all.disabled = not any_ready
+
+
+## Text and rarity border of the Worker button of one facility.
+func _refresh_worker(id: String, b: Button, lv: int) -> void:
+	var cid := AfkSystem.worker_of(id)
+	if lv <= 0:
+		b.text = "Worker: build the facility first"
+		b.disabled = true
+		return
+	b.disabled = false
+	if cid == "":
+		b.text = "Worker: none  -  tap to assign a unit"
+		b.remove_theme_stylebox_override("normal")
+		b.remove_theme_stylebox_override("hover")
+		b.remove_theme_stylebox_override("pressed")
+		return
+	var u := CardDatabase.get_unit(cid)
+	var rar := String(u.get("rarity", "common"))
+	b.text = "Worker: %s  [%s x%s]" % [String(u.get("name", cid)), rar.capitalize(), _num(AfkSystem.rarity_mult(rar))]
+	UiTheme.apply_rarity(b, rar)
+
+
+## Picker: the unit cards you own and that are free, best rarity first. A unit already in your deck is marked; employing it takes it
+## out of the deck (a custom deck then goes back to the default types until the unit is dismissed).
+func _open_picker(id: String) -> void:
+	if _picker != null and is_instance_valid(_picker):
+		_picker.queue_free()
+	var f := AfkSystem.get_facility(id)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 10)
+	var head := UiTheme.make_label("Worker for %s" % String(f["name"]), 28, UiTheme.COL_GOLD)
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(head)
+	var hint := UiTheme.make_label("The facility only works while a unit card is employed here. The unit cannot be played meanwhile. Output: Common x1, Rare x1.25, Epic x1.6, Legendary x2.", 16, UiTheme.COL_MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size.x = 480
+	body.add_child(hint)
+	var in_deck := {}
+	for did in SaveManager.get_deck(SaveManager.battle_deck_continent()).effective_unit_ids():
+		in_deck[String(did)] = true
+	var ids := AfkSystem.hirable_ids()
+	var scroll := UiTheme.make_scroll()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, 340)
+	body.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	scroll.add_child(list)
+	if ids.is_empty():
+		list.add_child(UiTheme.make_label("No free unit card. Get more in the Shop, or dismiss a worker elsewhere.", 18, UiTheme.COL_MUTED))
+	var dlg := UiDialog.new()
+	dlg.name = "WorkerPicker"
+	dlg.title = "Worker"
+	dlg.tone = "warn"
+	dlg.ok_button_text = "Close"
+	dlg.show_cancel = false
+	dlg.body_node = body
+	for cid in ids:
+		var u := CardDatabase.get_unit(String(cid))
+		var rar := String(u.get("rarity", "common"))
+		var b := UiTheme.make_button("%s  [%s %s]  x%s%s" % [String(u.get("name", cid)), rar.capitalize(), String(u.get("chess", "")).capitalize(), _num(AfkSystem.rarity_mult(rar)), "   (in your deck)" if in_deck.has(String(cid)) else ""], 52)
+		b.clip_text = true
+		b.add_theme_font_size_override("font_size", 17)
+		UiTheme.apply_rarity(b, rar)
+		b.pressed.connect(func():
+			var ok := AfkSystem.hire(id, String(cid))
+			_toast("%s now works in %s" % [String(u.get("name", cid)), String(f["name"])] if ok else "Could not employ that unit")
+			dlg.dismiss()
+			_refresh())
+		list.add_child(b)
+	if AfkSystem.has_worker(id):
+		dlg.add_button("Dismiss worker", false, "dismiss")
+		dlg.custom_action.connect(func(_a):
+			AfkSystem.accrue()
+			var n := AfkSystem.ready_of(id)
+			var res := String(f["res"])
+			AfkSystem.dismiss(id)  # pays what was waiting, then the unit is free to play again
+			_toast("%s stopped%s" % [String(f["name"]), ("  -  collected %d %s" % [n, AfkSystem.resource_label(res)]) if n > 0 and res != "" else ""])
+			dlg.queue_free()
+			_refresh())
+	dlg.canceled.connect(func(): dlg.queue_free())
+	dlg.confirmed.connect(func(): dlg.queue_free())
+	_picker = dlg
+	add_child(dlg)
+	dlg.popup_centered(Vector2i(640, 0))
 
 
 func _on_collect(id: String) -> void:

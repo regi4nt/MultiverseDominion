@@ -1,10 +1,16 @@
 class_name EventHub
 extends RefCounted
-## Events screen rules: daily Missions (5 per day, drawn from a pool, reset at local midnight) and permanent Achievements.
+## Events screen rules: Missions per period and permanent Achievements.
+## Periods: "daily" (5 missions, resets at local midnight), "weekly" (5, resets Monday 00:00), "monthly" (5, resets on the 1st) and
+## "season" (5, a season is a calendar quarter: Jan-Mar, Apr-Jun, Jul-Sep, Oct-Dec). Each draws from its own pool, seeded by the period.
 ## Progress is counted by `track(metric, n)` calls from the game (matches, chests, gacha ...). Rewards are claimed by hand.
-## State: SaveManager.data["events"] = {"day", "daily": {metric: n}, "claimed": [mission ids], "life": {metric: n}, "ach_claimed": [ids]}.
+## Functions that take `period` accept "daily" / "weekly" / "monthly" / "season" / "ach" (Achievements); the old bool still works (true = daily, false = ach).
+## State: SaveManager.data["events"] = {"day", "daily": {metric: n}, "claimed": [mission ids], "life": {metric: n}, "ach_claimed": [ids],
+## "per": {"weekly" | "monthly" | "season": {"key", "counts": {metric: n}, "claimed": [mission ids]}}}.
 
 const DAILY_COUNT := 5
+const PERIODS: Array[String] = ["daily", "weekly", "monthly", "season"]
+const PERIOD_COUNT := {"daily": 5, "weekly": 5, "monthly": 5, "season": 5}  # missions shown per period
 
 ## Achievement groups of the Achievement tab: [id, name, [metrics]]. An achievement belongs to the group of its metric;
 ## a metric that is listed nowhere falls into the last group ("other").
@@ -29,6 +35,40 @@ const MISSION_POOL := [
 	{"id": "m_chess_win", "name": "Grandmaster", "desc": "Win 1 Battle Chess battle", "metric": "chess_wins", "target": 1, "reward": {"coins": 100, "fragments": 15}},
 	{"id": "m_chest", "name": "Treasure Hunter", "desc": "Open 1 chest", "metric": "chests", "target": 1, "reward": {"fragments": 20, "chips": 100}},
 	{"id": "m_pull", "name": "Lucky Draw", "desc": "Make 3 Gacha pulls", "metric": "pulls", "target": 3, "reward": {"coins": 60, "fragments": 10}},
+]
+
+## Weekly mission pool (5 of these per week). Same format as MISSION_POOL.
+const WEEKLY_POOL := [
+	{"id": "w_play", "name": "Regular", "desc": "Play 10 matches this week", "metric": "matches", "target": 10, "reward": {"coins": 400, "xp": 150}},
+	{"id": "w_win", "name": "Weekly Victor", "desc": "Win 6 matches", "metric": "wins", "target": 6, "reward": {"coins": 600, "tickets": 2}},
+	{"id": "w_arena", "name": "Arena Regular", "desc": "Win 4 Arena matches", "metric": "arena_wins", "target": 4, "reward": {"coins": 500, "crystals": 1}},
+	{"id": "w_chess", "name": "Chess Club", "desc": "Play 8 Battle Chess battles", "metric": "chess_played", "target": 8, "reward": {"coins": 300, "chips": 500}},
+	{"id": "w_chess_win", "name": "Chess Champion", "desc": "Win 5 Battle Chess battles", "metric": "chess_wins", "target": 5, "reward": {"fragments": 80, "chips": 300}},
+	{"id": "w_chest", "name": "Chest Collector", "desc": "Open 5 chests", "metric": "chests", "target": 5, "reward": {"fragments": 100, "crystals": 1}},
+	{"id": "w_pull", "name": "Gacha Habit", "desc": "Make 15 Gacha pulls", "metric": "pulls", "target": 15, "reward": {"coins": 300, "fragments": 60}},
+	{"id": "w_duel", "name": "Duelist", "desc": "Win 5 Duels in Territory matches", "metric": "duel_wins", "target": 5, "reward": {"coins": 500, "tickets": 1}},
+]
+
+## Monthly mission pool (5 of these per month).
+const MONTHLY_POOL := [
+	{"id": "mo_play", "name": "Dedicated", "desc": "Play 40 matches this month", "metric": "matches", "target": 40, "reward": {"coins": 1500, "xp": 500}},
+	{"id": "mo_win", "name": "Monthly Conqueror", "desc": "Win 25 matches", "metric": "wins", "target": 25, "reward": {"coins": 2000, "crystals": 3}},
+	{"id": "mo_arena", "name": "Arena Veteran", "desc": "Win 15 Arena matches", "metric": "arena_wins", "target": 15, "reward": {"coins": 1500, "tickets": 5}},
+	{"id": "mo_chest", "name": "Vault Runner", "desc": "Open 20 chests", "metric": "chests", "target": 20, "reward": {"fragments": 400, "crystals": 2}},
+	{"id": "mo_pull", "name": "Gacha Devotee", "desc": "Make 60 Gacha pulls", "metric": "pulls", "target": 60, "reward": {"coins": 1200, "fragments": 250}},
+	{"id": "mo_monster", "name": "Monster Slayer", "desc": "Defeat 10 hidden monsters", "metric": "monsters_won", "target": 10, "reward": {"coins": 1500, "crystals": 2}},
+	{"id": "mo_chess", "name": "Monthly Tactician", "desc": "Win 12 Battle Chess battles", "metric": "chess_wins", "target": 12, "reward": {"coins": 1200, "chips": 1500}},
+]
+
+## Season mission pool (5 of these per season = calendar quarter).
+const SEASON_POOL := [
+	{"id": "s_win", "name": "Season Warlord", "desc": "Win 100 matches this season", "metric": "wins", "target": 100, "reward": {"coins": 6000, "crystals": 10}},
+	{"id": "s_play", "name": "Season Veteran", "desc": "Play 200 matches", "metric": "matches", "target": 200, "reward": {"coins": 5000, "xp": 2000}},
+	{"id": "s_chess", "name": "Season Strategist", "desc": "Win 40 Battle Chess battles", "metric": "chess_wins", "target": 40, "reward": {"coins": 4000, "crystals": 6}},
+	{"id": "s_chest", "name": "Season Hoarder", "desc": "Open 80 chests", "metric": "chests", "target": 80, "reward": {"fragments": 1500, "crystals": 8}},
+	{"id": "s_auction", "name": "Season Bidder", "desc": "Win 25 auctions", "metric": "auctions_won", "target": 25, "reward": {"coins": 4000, "crystals": 6}},
+	{"id": "s_arena", "name": "Season Gladiator", "desc": "Win 50 Arena matches", "metric": "arena_wins", "target": 50, "reward": {"coins": 4000, "tickets": 10}},
+	{"id": "s_pull", "name": "Season Gambler", "desc": "Make 150 Gacha pulls", "metric": "pulls", "target": 150, "reward": {"coins": 3000, "fragments": 600}},
 ]
 
 ## Achievements. Each one also unlocks a TITLE ("title") with a small permanent buff ("buff", see TitleSystem) once its reward is claimed. Metrics: wins / matches (stats), arena_wins / chess_wins / hard_wins / chests / gold_chests (tracked), pulls (Shop), level, trophies, coins, continents (opened), journey_full (most factions that won a Journey match on one continent), cards (different cards owned), kings_b3 (Kings at B3), trade_profit (realized Trading profit in Chips), tutorial (1 once done), and the lifetime counters of the human seat monsters_won / duel_wins / team_wins / auctions_won / treasures / mines / gamble_wins / jackpots (tracked).
@@ -97,6 +137,8 @@ static func _store() -> Dictionary:
 	for k in ["claimed", "ach_claimed"]:
 		if not e.has(k) or not (e[k] is Array):
 			e[k] = []
+	if not e.has("per") or not (e["per"] is Dictionary):
+		e["per"] = {}
 	_roll_day(e)
 	return e
 
@@ -107,11 +149,60 @@ static func today() -> String:
 	return Time.get_date_string_from_unix_time(ChestSystem.now() + bias)
 
 
-## Seconds until the next daily reset.
-static func seconds_to_reset() -> int:
+## "daily" / "weekly" / "monthly" / "season" / "ach" ("ach" = Achievements). The old bool still works: true = daily, false = ach.
+static func norm_period(p: Variant) -> String:
+	if p is bool:
+		return "daily" if p else "ach"
+	return String(p)
+
+
+static func _local_now() -> int:
 	var bias := int(Time.get_time_zone_from_system().get("bias", 0)) * 60
-	var t := ChestSystem.now() + bias
+	return ChestSystem.now() + bias
+
+
+## Id of the current period ("2026-11-24", "W2967", "2026-11", "2026-S4"): changes when the period resets.
+static func period_key(period: String) -> String:
+	var t := _local_now()
+	match period:
+		"daily":
+			return today()
+		"weekly":
+			return "W%d" % ((t / 86400 + 3) / 7)  # weeks start on Monday (day 0 of the epoch was a Thursday)
+		"monthly":
+			var d := Time.get_date_dict_from_unix_time(t)
+			return "%04d-%02d" % [int(d["year"]), int(d["month"])]
+		"season":
+			var d := Time.get_date_dict_from_unix_time(t)
+			return "%04d-S%d" % [int(d["year"]), (int(d["month"]) - 1) / 3 + 1]
+	return ""
+
+
+## Seconds until the next reset of a period (default: the daily one).
+static func seconds_to_reset(period: String = "daily") -> int:
+	var t := _local_now()
+	match period:
+		"weekly":
+			var next_day := ((t / 86400 + 3) / 7 + 1) * 7 - 3
+			return next_day * 86400 - t
+		"monthly", "season":
+			var d := Time.get_date_dict_from_unix_time(t)
+			var y := int(d["year"])
+			var m := int(d["month"])
+			var nm := m + 1 if period == "monthly" else ((m - 1) / 3 + 1) * 3 + 1
+			if nm > 12:
+				nm = 1
+				y += 1
+			return int(Time.get_unix_time_from_datetime_dict({"year": y, "month": nm, "day": 1, "hour": 0, "minute": 0, "second": 0})) - t
 	return 86400 - (t % 86400)
+
+
+## "1d 4h" for long waits, "HH:MM:SS" for the last day.
+static func reset_text(period: String) -> String:
+	var s := seconds_to_reset(period)
+	if s >= 86400:
+		return "%dd %dh" % [s / 86400, (s % 86400) / 3600]
+	return ChestSystem.clock_text(s)
 
 
 static func _roll_day(e: Dictionary) -> void:
@@ -122,20 +213,52 @@ static func _roll_day(e: Dictionary) -> void:
 		e["claimed"] = []
 
 
-## Today's missions (a day-seeded draw from the pool: same list all day, a new one tomorrow).
-static func daily_missions() -> Array:
+## Counters and claims of a period. A weekly / monthly / season bucket starts empty when its period key changes.
+static func _bucket(period: String) -> Dictionary:
+	var e := _store()
+	if period == "daily":
+		return {"counts": e["daily"], "claimed": e["claimed"]}
+	var per: Dictionary = e["per"]
+	var key := period_key(period)
+	if not per.has(period) or String((per[period] as Dictionary).get("key", "")) != key:
+		per[period] = {"key": key, "counts": {}, "claimed": []}
+	return per[period]
+
+
+static func _pool_of(period: String) -> Array:
+	match period:
+		"weekly":
+			return WEEKLY_POOL
+		"monthly":
+			return MONTHLY_POOL
+		"season":
+			return SEASON_POOL
+	return MISSION_POOL
+
+
+## The missions of a period: a period-seeded draw from its pool (same list for the whole period, a new one after the reset).
+static func missions(period: Variant) -> Array:
+	var p := norm_period(period)
+	if not PERIODS.has(p):
+		return []
+	var pool := _pool_of(p)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(today())
-	var idx: Array = range(MISSION_POOL.size())
-	for i in range(idx.size() - 1, 0, -1):  # Fisher-Yates with the day seed
+	rng.seed = hash(p + period_key(p))
+	var idx: Array = range(pool.size())
+	for i in range(idx.size() - 1, 0, -1):  # Fisher-Yates with the period seed
 		var j := rng.randi_range(0, i)
 		var tmp = idx[i]
 		idx[i] = idx[j]
 		idx[j] = tmp
 	var out: Array = []
-	for i in range(mini(DAILY_COUNT, idx.size())):
-		out.append(MISSION_POOL[idx[i]])
+	for i in range(mini(int(PERIOD_COUNT[p]), idx.size())):
+		out.append(pool[idx[i]])
 	return out
+
+
+## Today's missions.
+static func daily_missions() -> Array:
+	return missions("daily")
 
 
 ## Counts an event for today's missions and the lifetime counters.
@@ -164,12 +287,16 @@ static func track(metric: String, n: int = 1) -> void:
 	var e := _store()
 	e["daily"][metric] = int(e["daily"].get(metric, 0)) + n
 	e["life"][metric] = int(e["life"].get(metric, 0)) + n
+	for p in ["weekly", "monthly", "season"]:
+		var counts: Dictionary = _bucket(p)["counts"]
+		counts[metric] = int(counts.get(metric, 0)) + n
 
 
-static func metric_value(metric: String, daily: bool) -> int:
+static func metric_value(metric: String, period: Variant) -> int:
 	var e := _store()
-	if daily:
-		return int(e["daily"].get(metric, 0))
+	var p := norm_period(period)
+	if p != "ach":
+		return int((_bucket(p)["counts"] as Dictionary).get(metric, 0))
 	match metric:
 		"wins":
 			return int(SaveManager.data["stats"].get("wins", 0))
@@ -212,28 +339,35 @@ static func metric_value(metric: String, daily: bool) -> int:
 	return int(e["life"].get(metric, 0))
 
 
-static func progress(def: Dictionary, daily: bool) -> int:
-	return mini(metric_value(String(def["metric"]), daily), int(def["target"]))
+static func progress(def: Dictionary, period: Variant) -> int:
+	return mini(metric_value(String(def["metric"]), period), int(def["target"]))
 
 
-static func is_done(def: Dictionary, daily: bool) -> bool:
-	return metric_value(String(def["metric"]), daily) >= int(def["target"])
+static func is_done(def: Dictionary, period: Variant) -> bool:
+	return metric_value(String(def["metric"]), period) >= int(def["target"])
 
 
-static func is_claimed(id: String, daily: bool) -> bool:
-	return (_store()["claimed" if daily else "ach_claimed"] as Array).has(id)
+static func _claimed_list(period: String) -> Array:
+	if period == "ach":
+		return _store()["ach_claimed"] as Array
+	return _bucket(period)["claimed"] as Array
 
 
-static func can_claim(def: Dictionary, daily: bool) -> bool:
-	return is_done(def, daily) and not is_claimed(String(def["id"]), daily)
+static func is_claimed(id: String, period: Variant) -> bool:
+	return _claimed_list(norm_period(period)).has(id)
+
+
+static func can_claim(def: Dictionary, period: Variant) -> bool:
+	return is_done(def, period) and not is_claimed(String(def["id"]), period)
 
 
 ## Pays the reward of a finished, unclaimed mission / achievement. Returns {"ok", "rewards", "title" (the unlocked title, "" for none), "error"}.
-static func claim(id: String, daily: bool) -> Dictionary:
-	var def := find(id, daily)
-	if def.is_empty() or not can_claim(def, daily):
+static func claim(id: String, period: Variant) -> Dictionary:
+	var p := norm_period(period)
+	var def := find(id, p)
+	if def.is_empty() or not can_claim(def, p):
 		return {"ok": false, "error": "Nothing to claim."}
-	(_store()["claimed" if daily else "ach_claimed"] as Array).append(id)
+	_claimed_list(p).append(id)
 	var rewards: Dictionary = def["reward"]
 	for k in rewards:
 		var n := int(rewards[k])
@@ -246,28 +380,25 @@ static func claim(id: String, daily: bool) -> Dictionary:
 				SaveManager.add_xp(n)
 			_:
 				SaveManager.add_currency(String(k), n)
-	var title := "" if daily else TitleSystem.on_achievement_claimed(id)  # an achievement also unlocks its title (worn at once when none is worn)
+	var title := TitleSystem.on_achievement_claimed(id) if p == "ach" else ""  # an achievement also unlocks its title (worn at once when none is worn)
 	SaveManager.save_game()
 	return {"ok": true, "rewards": rewards, "title": title}
 
 
-static func find(id: String, daily: bool) -> Dictionary:
-	for d in (daily_missions() if daily else ACHIEVEMENTS):
+static func find(id: String, period: Variant) -> Dictionary:
+	var p := norm_period(period)
+	for d in (ACHIEVEMENTS if p == "ach" else missions(p)):
 		if String(d["id"]) == id:
 			return d
 	return {}
 
 
-## Number of finished-but-unclaimed entries (menu badge).
+## Number of finished-but-unclaimed entries (menu badge): missions of every period + achievements.
 static func claimable_count() -> int:
 	var n := 0
-	for d in daily_missions():
-		if can_claim(d, true):
-			n += 1
-	for a in ACHIEVEMENTS:
-		if can_claim(a, false):
-			n += 1
-	return n
+	for p in PERIODS:
+		n += claimable_count_in(p)
+	return n + claimable_count_in("ach")
 
 
 ## Menu badge: unclaimed missions / achievements plus chests that are ready to open.
@@ -275,9 +406,10 @@ static func badge_count() -> int:
 	return claimable_count() + ChestSystem.ready_count()
 
 
-static func claimable_count_in(daily: bool) -> int:
+static func claimable_count_in(period: Variant) -> int:
+	var p := norm_period(period)
 	var n := 0
-	for d in (daily_missions() if daily else ACHIEVEMENTS):
-		if can_claim(d, daily):
+	for d in (ACHIEVEMENTS if p == "ach" else missions(p)):
+		if can_claim(d, p):
 			n += 1
 	return n

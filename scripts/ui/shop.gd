@@ -1016,7 +1016,7 @@ class AuctionPanel extends HBoxContainer:
 			list_box.remove_child(c)
 			c.queue_free()
 		if lots.is_empty():
-			list_box.add_child(UiTheme.make_label("No cards on offer. You own everything the Auction sells.", 17, UiTheme.COL_MUTED))
+			list_box.add_child(UiTheme.make_label("No cards on offer.", 17, UiTheme.COL_MUTED))
 			return
 		var group := ButtonGroup.new()
 		for i in lots.size():
@@ -1088,6 +1088,7 @@ class AuctionPanel extends HBoxContainer:
 		if not lite:
 			await fx.play("bid", str(mine))
 		if reply == 0:
+			var dup := ShopSystem.auction_dup_fragments(String(l["id"]))
 			var err := ShopSystem.auction_win(String(l["id"]), mine)
 			if err != "":
 				msg.text = err
@@ -1095,6 +1096,8 @@ class AuctionPanel extends HBoxContainer:
 				return
 			l["bid"] = mine
 			l["state"] = "won"
+			if dup > 0:
+				msg.text = "You already had this card: it turned into %d fragments." % dup
 			Sfx.play("victory")
 			changed.emit()
 			_build_list()

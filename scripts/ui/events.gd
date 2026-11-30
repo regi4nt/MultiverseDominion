@@ -1,15 +1,16 @@
 extends Control
-## Events screen with three tabs: Mission (5 daily missions, reset at midnight), Achievement (permanent goals)
-## and Chests (the 4 reward-chest slots, see ChestsPanel). Finished entries show a Claim button that pays the reward (see EventHub).
+## Events screen with three tabs: Mission (Daily / Weekly / Monthly / Season sections in ONE list, each resets on its own, see EventHub),
+## Achievement (permanent goals) and Chests (the 4 reward-chest slots, see ChestsPanel). Finished entries show a Claim button that pays the reward (see EventHub).
 
 const TABS := [["mission", "Mission"], ["achievement", "Achievement"], ["chest", "Chests"]]
+const PERIOD_TITLES := {"daily": "Daily", "weekly": "Weekly", "monthly": "Monthly", "season": "Season"}
 
 var _tab := "mission"
 var _tab_buttons: Dictionary = {}
 var _lists: Dictionary = {}  # tab id -> VBoxContainer (mission / achievement)
 var _chest_panel: ChestsPanel
 var _wallet_labels: Dictionary = {}
-var _reset_label: Label
+var _section_heads: Dictionary = {}  # period -> header Label of its section in the Mission tab (title, claimed count, countdown)
 var _tick := 0.0
 var _dialog_host: Node
 var _collapsed: Dictionary = {}  # achievement group id -> true when folded (a group that is fully claimed starts folded)
@@ -53,11 +54,6 @@ func _ready() -> void:
 		b.pressed.connect(_show_tab.bind(spec[0]))
 		tabs.add_child(b)
 		_tab_buttons[spec[0]] = b
-	_reset_label = UiTheme.make_label("", 18, UiTheme.COL_MUTED)
-	_reset_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_reset_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_reset_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tabs.add_child(_reset_label)
 
 	for spec in TABS:
 		if spec[0] == "chest":
@@ -83,8 +79,8 @@ func _process(delta: float) -> void:
 	if _tick >= 1.0:
 		_tick = 0.0
 		_update_header()
-		if _tab == "mission" and EventHub.today() != String(_lists["mission"].get_meta("day", "")):
-			_rebuild()  # midnight passed while the screen was open
+		if _tab == "mission" and _period_keys() != String(_lists["mission"].get_meta("day", "")):
+			_rebuild()  # a period (day / week / month / season) turned while the screen was open
 
 
 func _show_tab(which: String) -> void:
@@ -100,11 +96,12 @@ func _show_tab(which: String) -> void:
 func _update_header() -> void:
 	for k in _wallet_labels:
 		(_wallet_labels[k] as Label).text = "%d %s" % [SaveManager.currency(String(k)), k]
-	_reset_label.visible = _tab == "mission"
-	_reset_label.text = "Resets in %s" % ChestSystem.clock_text(EventHub.seconds_to_reset())
+	for p in _section_heads:
+		if is_instance_valid(_section_heads[p]):
+			(_section_heads[p] as Label).text = _section_text(String(p))
 	for spec in TABS:
 		var id := String(spec[0])
-		var n := ChestSystem.ready_count() if id == "chest" else EventHub.claimable_count_in(id == "mission")
+		var n := ChestSystem.ready_count() if id == "chest" else (EventHub.claimable_count_in("ach") if id == "achievement" else _missions_claimable())
 		(_tab_buttons[id] as Button).text = "%s%s" % [String(spec[1]), "  (%d)" % n if n > 0 else ""]
 
 
@@ -113,26 +110,55 @@ func _rebuild() -> void:
 	if _tab == "chest":
 		_chest_panel.refresh()
 		return
-	var daily := _tab == "mission"
 	var list: VBoxContainer = _lists[_tab]
 	for c in list.get_children():
 		c.queue_free()
 		list.remove_child(c)
-	if daily:
-		list.set_meta("day", EventHub.today())
-	if not daily:
+	if _tab == "achievement":
 		_build_groups(list)
 		return
-	for d in _ordered(EventHub.daily_missions(), true):
-		list.add_child(_make_row(d, true))
+	list.set_meta("day", _period_keys())
+	_section_heads.clear()
+	for period in EventHub.PERIODS:  # Daily, Weekly, Monthly, Season: one list, one section each
+		var head := UiTheme.make_label(_section_text(period), 24, UiTheme.COL_GOLD)
+		head.add_theme_constant_override("line_spacing", 4)
+		list.add_child(head)
+		_section_heads[period] = head
+		for d in _ordered(EventHub.missions(period), period):
+			list.add_child(_make_row(d, period))
+
+
+## The keys of all periods in one string: it changes as soon as any period turns (the list is rebuilt then).
+func _period_keys() -> String:
+	var keys := []
+	for p in EventHub.PERIODS:
+		keys.append(EventHub.period_key(p))
+	return "|".join(keys)
+
+
+func _missions_claimable() -> int:
+	var n := 0
+	for p in EventHub.PERIODS:
+		n += EventHub.claimable_count_in(p)
+	return n
+
+
+## "Daily    2 / 5 claimed    resets in 05:12:09" (the Season says "ends in").
+func _section_text(period: String) -> String:
+	var defs := EventHub.missions(period)
+	var claimed := 0
+	for d in defs:
+		if EventHub.is_claimed(String(d["id"]), period):
+			claimed += 1
+	return "%s    %d / %d claimed    %s %s" % [String(PERIOD_TITLES[period]), claimed, defs.size(), "ends in" if period == "season" else "resets in", EventHub.reset_text(period)]
 
 
 ## Claimable first, then in progress, claimed last (the order inside a group keeps the tier order).
-func _ordered(defs: Array, daily: bool) -> Array:
+func _ordered(defs: Array, period: Variant) -> Array:
 	var ordered: Array = []
 	for pass_n in range(3):
 		for d in defs:
-			var st := 0 if EventHub.can_claim(d, daily) else (2 if EventHub.is_claimed(String(d["id"]), daily) else 1)
+			var st := 0 if EventHub.can_claim(d, period) else (2 if EventHub.is_claimed(String(d["id"]), period) else 1)
 			if st == pass_n:
 				ordered.append(d)
 	return ordered
@@ -182,9 +208,10 @@ func _on_group_toggle(cid: String, head: Button, body: VBoxContainer, title: Str
 	_set_group_head(head, title, claimed, total, ready, body.visible)
 
 
-func _make_row(d: Dictionary, daily: bool) -> Control:
-	var claimed := EventHub.is_claimed(String(d["id"]), daily)
-	var can := EventHub.can_claim(d, daily)
+func _make_row(d: Dictionary, period: Variant) -> Control:
+	var is_ach := EventHub.norm_period(period) == "ach"
+	var claimed := EventHub.is_claimed(String(d["id"]), period)
+	var can := EventHub.can_claim(d, period)
 	var panel := PanelContainer.new()
 	var border := UiTheme.COL_GOLD if can else (Color("2e3350") if claimed else Color("3b3a55"))
 	panel.add_theme_stylebox_override("panel", UiTheme.make_box(Color(UiTheme.COL_PANEL, 0.94 if not claimed else 0.6), border, 3 if can else 2, 14, 4))
@@ -199,13 +226,13 @@ func _make_row(d: Dictionary, daily: bool) -> Control:
 	var desc := UiTheme.make_label(String(d["desc"]), 17, UiTheme.COL_MUTED)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(desc)
-	var title_name := "" if daily else String(d.get("title", ""))
+	var title_name := String(d.get("title", "")) if is_ach else ""
 	var worn := title_name != "" and TitleSystem.equipped_id() == String(d["id"])
 	if title_name != "":  # achievement title + its buff
 		var tl := UiTheme.make_label("Title: %s  -  %s%s" % [title_name, TitleSystem.buff_text(d.get("buff", {})), "   (worn)" if worn else ""], 17, Color("9ad7ff") if claimed else Color("6f86a3"))
 		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(tl)
-	var cur := EventHub.progress(d, daily)
+	var cur := EventHub.progress(d, period)
 	var target := int(d["target"])
 	var bar := ProgressBar.new()
 	bar.max_value = target
@@ -228,7 +255,7 @@ func _make_row(d: Dictionary, daily: bool) -> Control:
 	var btn: Button = UiTheme.make_primary("Claim", 52) if can else UiTheme.make_button("Claimed" if claimed else "In progress", 52)
 	btn.disabled = not can
 	if can:
-		btn.pressed.connect(_on_claim.bind(String(d["id"]), daily))
+		btn.pressed.connect(_on_claim.bind(String(d["id"]), period))
 	elif claimed and title_name != "":  # a claimed achievement: wear / take off its title
 		btn.text = "Unequip" if worn else "Equip title"
 		btn.disabled = false
@@ -237,8 +264,8 @@ func _make_row(d: Dictionary, daily: bool) -> Control:
 	return panel
 
 
-func _on_claim(id: String, daily: bool) -> void:
-	var res := EventHub.claim(id, daily)
+func _on_claim(id: String, period: Variant) -> void:
+	var res := EventHub.claim(id, period)
 	if not res["ok"]:
 		Sfx.play("error")
 		return
