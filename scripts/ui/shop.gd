@@ -1,5 +1,5 @@
 extends Control
-## Shop (one screen, six tabs): Card Gacha (Support + unit cards), Buy Card (Support + unit cards in one list), Auction, Gamble (judi), Trading (Chips market) and Exchange (penukaran).
+## Shop (one screen, seven tabs): Card Gacha (Support + unit cards), Buy Card (Support + unit cards in one list), Auction, Gamble (judi), Trading (Chips market), Offers (penawaran: daily card offers + deals) and Exchange (penukaran).
 ## Gacha pulls cards with Aether Coins or Gacha Tickets (duplicates turn into Card Fragments, pity timer). Buy pays a locked card with
 ## Crystals, or exchanges Card Fragments for it. Exchange converts the currencies into each other (ShopSystem.EXCHANGES).
 ## Unit cards are locked at the start: the Shop sells the ones of the continents opened on the Journey trophy road.
@@ -10,7 +10,7 @@ const GachaStage := preload("res://scripts/ui/gacha_stage.gd")
 const AuctionStage := preload("res://scripts/ui/auction_stage.gd")
 const TradeChart := preload("res://scripts/ui/trade_chart.gd")
 const BetSlider := preload("res://scripts/ui/bet_slider.gd")
-const TABS := [["gacha", "Card Gacha"], ["buy_card", "Buy Card"], ["auction", "Auction"], ["gamble", "Gamble"], ["trading", "Trading"], ["exchange", "Exchange"]]
+const TABS := [["gacha", "Card Gacha"], ["buy_card", "Buy Card"], ["auction", "Auction"], ["gamble", "Gamble"], ["trading", "Trading"], ["offers", "Offers"], ["exchange", "Exchange"]]
 
 var _wallet_labels: Dictionary = {}
 var _tab_buttons: Dictionary = {}
@@ -567,6 +567,204 @@ class BuyPanel extends VBoxContainer:
 		msg.text = ""
 		detail.text = "[color=#59cd90]%s[/color]\n\n%s" % [(bought + " - " + king_line) if was_king else (bought + " unlocked!"), detail.text]
 		changed.emit()
+
+
+## Offers tab (penawaran): the daily deals of ShopSystem.OFFERS, each one can be taken once per day; the list renews at local midnight.
+class OffersPanel extends VBoxContainer:
+	signal changed
+
+	var rows: Dictionary = {}  # offer id -> {"button", "status"}
+	var deal_box: VBoxContainer  # the 5 deals of the day, rebuilt when the picks change (new day)
+	var deal_title: Label
+	var _deal_sig: String = ""
+	var card_box: VBoxContainer  # the featured cards of the day (one unit / Support / King card), rebuilt when the picks change
+	var card_flow: HFlowContainer
+	var card_cells: Dictionary = {}  # kind -> {"button", "status"}
+	var _card_sig: String = ""
+	var msg: Label
+	var timer_label: Label
+
+	func _init() -> void:
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
+		add_theme_constant_override("separation", 8)
+		var hint := UiTheme.make_label("%d random deals a day, better than the Exchange. Each one can be taken once; they change at midnight." % ShopSystem.DAILY_OFFER_COUNT, 16, UiTheme.COL_MUTED)
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		add_child(hint)
+		timer_label = UiTheme.make_label("", 18, UiTheme.COL_GOLD)
+		add_child(timer_label)
+		var scroll := UiTheme.make_scroll()
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		add_child(scroll)
+		var list := VBoxContainer.new()
+		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		list.add_theme_constant_override("separation", 8)
+		scroll.add_child(list)
+		card_box = VBoxContainer.new()
+		card_box.add_theme_constant_override("separation", 6)
+		list.add_child(card_box)
+		card_box.add_child(UiTheme.make_label("Cards of the day", 22, UiTheme.COL_GOLD))
+		var card_hint := UiTheme.make_label("One unit, one Support and one King card at %d%% of the Exchange price, paid with Fragments." % int(round(ShopSystem.CARD_OFFER_DISCOUNT * 100.0)), 15, UiTheme.COL_MUTED)
+		card_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		card_box.add_child(card_hint)
+		card_flow = HFlowContainer.new()
+		card_flow.add_theme_constant_override("h_separation", 12)
+		card_flow.add_theme_constant_override("v_separation", 12)
+		card_box.add_child(card_flow)
+		deal_title = UiTheme.make_label("Daily deals", 22, UiTheme.COL_GOLD)
+		list.add_child(deal_title)
+		deal_box = VBoxContainer.new()
+		deal_box.add_theme_constant_override("separation", 8)
+		list.add_child(deal_box)
+		msg = UiTheme.make_label("", 18, UiTheme.COL_GOLD)
+		msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		add_child(msg)
+		var tick := Timer.new()  # the countdown to the next renewal (and the renewal itself when midnight passes)
+		tick.wait_time = 1.0
+		tick.autostart = true
+		tick.timeout.connect(_on_tick)
+		add_child(tick)
+
+	func _on_tick() -> void:
+		if visible:
+			refresh()
+
+	func _make_row(o: Dictionary) -> Control:
+		var id := String(o["id"])
+		var panel := PanelContainer.new()
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 10)
+		panel.add_child(line)
+		var col := VBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.add_theme_constant_override("separation", 4)
+		line.add_child(col)
+		col.add_child(UiTheme.make_label(String(o["name"]), 22, UiTheme.COL_TEXT))
+		var desc := UiTheme.make_label(String(o["desc"]), 15, UiTheme.COL_MUTED)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(desc)
+		var deal := UiTheme.make_label("%s   >   %s" % [ShopSystem.offer_side_text(o["cost"]), ShopSystem.offer_side_text(o["gives"])], 18, UiTheme.COL_GOLD)
+		deal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(deal)
+		var status := UiTheme.make_label("", 16, UiTheme.COL_MUTED)
+		status.custom_minimum_size.x = 170
+		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		line.add_child(status)
+		var button := UiTheme.make_primary("Take", 52)
+		button.custom_minimum_size.x = 150
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		button.pressed.connect(func(): _on_take(id))
+		line.add_child(button)
+		rows[id] = {"button": button, "status": status}
+		return panel
+
+	## Rebuilds the rows of today's deals (only when the picks changed: refresh() runs every second).
+	func _build_deals() -> void:
+		var ids: Array = ShopSystem.daily_offer_ids()
+		var sig := ",".join(PackedStringArray(ids))
+		if sig == _deal_sig:
+			return
+		_deal_sig = sig
+		for c in deal_box.get_children():
+			deal_box.remove_child(c)
+			c.queue_free()
+		rows.clear()
+		for o in ShopSystem.daily_offers():
+			deal_box.add_child(_make_row(o))
+		deal_title.text = "Daily deals (%d of %d today)" % [ids.size(), ShopSystem.OFFERS.size()]
+
+	## Rebuilds the featured cards of the day (only when the picks changed: refresh() runs every second).
+	func _build_cards() -> void:
+		var picks := ShopSystem.card_offers()
+		var sig := ""
+		for kind in ShopSystem.CARD_OFFER_KINDS:
+			sig += "%s=%s;" % [kind, String(picks[kind]["id"]) if picks.has(kind) else ""]
+		if sig == _card_sig:
+			return
+		_card_sig = sig
+		for c in card_flow.get_children():
+			card_flow.remove_child(c)
+			c.queue_free()
+		card_cells.clear()
+		for kind in ShopSystem.CARD_OFFER_KINDS:
+			if not picks.has(kind):
+				continue
+			var card: Dictionary = picks[kind]
+			var cell := VBoxContainer.new()
+			cell.add_theme_constant_override("separation", 4)
+			card_flow.add_child(cell)
+			var kind_label := UiTheme.make_label(String(kind).capitalize(), 16, UiTheme.COL_MUTED)
+			kind_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			cell.add_child(kind_label)
+			var v := CardView.new()
+			v.setup(card, not ShopSystem.is_unit_card(card), SaveManager.king_b(String(card["id"])) if ShopSystem.is_king_card(card) else 0)
+			cell.add_child(v)
+			var price := UiTheme.make_label("%d Fragments" % ShopSystem.card_offer_price(card), 18, UiTheme.COL_GOLD)
+			price.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			cell.add_child(price)
+			var status := UiTheme.make_label("", 15, UiTheme.COL_MUTED)
+			status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			cell.add_child(status)
+			var button := UiTheme.make_primary("Take", 48)
+			button.custom_minimum_size.x = 150
+			var k: String = kind
+			button.pressed.connect(func(): _on_take_card(k))
+			cell.add_child(button)
+			card_cells[kind] = {"button": button, "status": status}
+
+	func _on_take_card(kind: String) -> void:
+		var card: Dictionary = ShopSystem.card_offers().get(kind, {})
+		var err := ShopSystem.take_card_offer(kind)
+		if err != "":
+			Sfx.play("error")
+			msg.text = err
+			msg.add_theme_color_override("font_color", UiTheme.COL_DANGER)
+			refresh()
+			return
+		Sfx.play("coin")
+		var extra := ""
+		if ShopSystem.is_king_card(card):
+			extra = " (B%d)" % SaveManager.king_b(String(card["id"]))
+		msg.text = "%s added to your collection%s." % [String(card.get("name", "Card")), extra]
+		msg.add_theme_color_override("font_color", UiTheme.COL_GOLD)
+		_card_sig = ""  # a King's B level shows on the card
+		changed.emit()
+
+	func _on_take(offer_id: String) -> void:
+		var o := ShopSystem.offer_spec(offer_id)
+		var err := ShopSystem.take_offer(offer_id)
+		if err != "":
+			Sfx.play("error")
+			msg.text = err
+			msg.add_theme_color_override("font_color", UiTheme.COL_DANGER)
+			refresh()
+			return
+		Sfx.play("coin")
+		msg.text = "%s: %s" % [String(o["name"]), ShopSystem.offer_side_text(o["gives"])]
+		msg.add_theme_color_override("font_color", UiTheme.COL_GOLD)
+		changed.emit()
+
+	func refresh() -> void:
+		var left := ShopSystem.offers_seconds_left()
+		timer_label.text = "Renews in %02d:%02d:%02d" % [left / 3600, (left / 60) % 60, left % 60]
+		_build_cards()
+		_build_deals()
+		card_box.visible = not card_cells.is_empty()
+		for kind in card_cells:
+			var cr: Dictionary = card_cells[kind]
+			var c_taken := ShopSystem.card_offer_taken(String(kind))
+			var c_ok := ShopSystem.card_offer_affordable(String(kind))
+			(cr["button"] as Button).disabled = c_taken or not c_ok
+			(cr["button"] as Button).text = "Taken" if c_taken else "Take"
+			(cr["status"] as Label).text = "Taken today" if c_taken else ("" if c_ok else "Not enough")
+		for id in rows:
+			var r: Dictionary = rows[id]
+			var taken := ShopSystem.offer_taken(String(id))
+			var ok := ShopSystem.offer_affordable(String(id))
+			(r["button"] as Button).disabled = taken or not ok
+			(r["button"] as Button).text = "Taken" if taken else "Take"
+			(r["status"] as Label).text = "Taken today" if taken else ("" if ok else "Not enough")
 
 
 ## Exchange tab: one row per ShopSystem.EXCHANGES entry. The number of packs to convert is picked with a slider, with - / + beside it.
@@ -1179,7 +1377,7 @@ func _ready() -> void:
 	var group := ButtonGroup.new()
 	for spec in TABS:
 		var mb := UiTheme.make_toggle(spec[1], group, 52)
-		mb.custom_minimum_size.x = 176
+		mb.custom_minimum_size.x = 146  # seven tabs fit on one row at 1280 px; the flow container only wraps on narrower screens
 		mb.button_pressed = (spec[0] == "gacha")
 		mb.pressed.connect(_show_tab.bind(spec[0]))
 		modes.add_child(mb)
@@ -1188,10 +1386,11 @@ func _ready() -> void:
 	var gs := GachaPanel.new(_rng)
 	var bc := BuyPanel.new()
 	var ex := ExchangePanel.new()
+	var op := OffersPanel.new()
 	var au := AuctionPanel.new(_rng)
 	var gb := GamblePanel.new(_rng)
 	var tr := TradingPanel.new()
-	_views = {"gacha": gs, "buy_card": bc, "auction": au, "gamble": gb, "trading": tr, "exchange": ex}
+	_views = {"gacha": gs, "buy_card": bc, "auction": au, "gamble": gb, "trading": tr, "offers": op, "exchange": ex}
 	for id in _views:
 		root.add_child(_views[id])
 		_views[id].changed.connect(_refresh)
@@ -1221,6 +1420,8 @@ func _refresh() -> void:
 			(v as BuyPanel).refresh_buttons()
 		elif v is ExchangePanel:
 			(v as ExchangePanel).refresh()
+		elif v is OffersPanel:
+			(v as OffersPanel).refresh()
 		elif v is AuctionPanel:
 			(v as AuctionPanel).refresh()
 		elif v is GamblePanel:

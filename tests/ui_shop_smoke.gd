@@ -29,8 +29,8 @@ func _ready() -> void:
 	var bs: Control = shop._views["buy_card"]  # one Buy Card tab: Support + unit cards
 	var ex: Control = shop._views["exchange"]
 	var tabs: Array = shop._tab_buttons.keys()
-	if tabs != ["gacha", "buy_card", "auction", "gamble", "trading", "exchange"] or (shop._tab_buttons["gacha"] as Button).text != "Card Gacha" or (shop._tab_buttons["buy_card"] as Button).text != "Buy Card" \
-			or (shop._tab_buttons["exchange"] as Button).text != "Exchange" or (shop._tab_buttons["auction"] as Button).text != "Auction" or (shop._tab_buttons["gamble"] as Button).text != "Gamble" or (shop._tab_buttons["trading"] as Button).text != "Trading":
+	if tabs != ["gacha", "buy_card", "auction", "gamble", "trading", "offers", "exchange"] or (shop._tab_buttons["gacha"] as Button).text != "Card Gacha" or (shop._tab_buttons["buy_card"] as Button).text != "Buy Card" \
+			or (shop._tab_buttons["exchange"] as Button).text != "Exchange" or (shop._tab_buttons["auction"] as Button).text != "Auction" or (shop._tab_buttons["gamble"] as Button).text != "Gamble" or (shop._tab_buttons["trading"] as Button).text != "Trading" or (shop._tab_buttons["offers"] as Button).text != "Offers":
 		fails += 1
 		push_error("tab order: Card Gacha, Buy Card, Auction, Gamble, Trading, Exchange (%s)" % str(tabs))
 	if not gs.visible or bs.visible or gs.pull10.disabled:

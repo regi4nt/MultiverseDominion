@@ -31,7 +31,7 @@ func default_data() -> Dictionary:
 		"decks": {},  # TODO (Phase 3): Deck Configuration
 		"stats": {"matches_played": 0, "wins": 0, "losses": 0, "total_rounds": 0, "best_gold": 0},
 		"wallet": {"coins": 600, "fragments": 0, "tickets": 0, "crystals": 0, "chips": 0},  # Aether Coins, Card Fragments (Gacha duplicates), Gacha Tickets, Crystals (buy cards), Chips: persistent Shop currencies (see ShopSystem)
-		"shop": {"pity": 0, "pity_rare": 0, "pity_legendary": 0, "pulls": 0},
+		"shop": {"pity": 0, "pity_rare": 0, "pity_legendary": 0, "pulls": 0, "offers": {"day": "", "bought": [], "cards": {}}},  # offers: daily deals already taken today (see ShopSystem.OFFERS)
 		"trading": {"pos": {}, "realized": 0},  # Shop > Trading (see TradeSystem): open positions per asset + total realized profit in Chips
 		"chests": {"slots": [null, null, null, null], "opened": 0, "storage": [], "drops": 0, "limit_at": 0},  # Arena reward chests (see ChestSystem): 4 slots, each null or {grade, start, ready}
 		"events": {},  # Missions + Achievements (see EventHub)

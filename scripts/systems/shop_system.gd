@@ -441,6 +441,305 @@ static func pull_batch(count: int, rng: RandomNumberGenerator) -> Array:
 	return out
 
 
+# ------------------------------------------------------------------ Offers (penawaran): daily deals
+
+## Daily deals: DAILY_OFFER_COUNT (5) of this list are on sale each day (one free gift + 4 random paid deals), and each one can be taken ONCE per local day (the picks renew at local midnight). `cost` is paid, `gives` is received (wallet keys).
+## Every deal is a little better than the Exchange rate, but the round trip through the Exchange still loses (e.g. 200 coins > 60 fragments > 120 coins),
+## so a deal never makes an endless money loop. An empty `cost` is a free gift.
+const OFFERS := [
+	# Free gifts (empty cost): one of them is on sale every day (see pick_daily_offer_ids); "weight" is how often it comes up (the Lucky Gift is rare).
+	{"id": "daily_gift", "name": "Daily Gift", "desc": "A free gift for coming back today.", "cost": {}, "gives": {"coins": 50, "fragments": 5}, "weight": 3},
+	{"id": "coin_gift", "name": "Coin Gift", "desc": "A free purse of Aether Coins.", "cost": {}, "gives": {"coins": 100}, "weight": 3},
+	{"id": "fragment_gift", "name": "Fragment Gift", "desc": "Free Card Fragments.", "cost": {}, "gives": {"fragments": 25}, "weight": 3},
+	{"id": "chip_gift", "name": "Chip Gift", "desc": "Free Chips for the Trading market.", "cost": {}, "gives": {"chips": 100}, "weight": 3},
+	{"id": "ticket_gift", "name": "Ticket Gift", "desc": "A free Gacha Ticket.", "cost": {}, "gives": {"tickets": 1}, "weight": 3},
+	{"id": "lucky_gift", "name": "Lucky Gift", "desc": "A rare free Crystal.", "cost": {}, "gives": {"crystals": 1}, "weight": 1},
+	{"id": "fragment_deal", "name": "Fragment Deal", "desc": "More Card Fragments than the Exchange gives.", "cost": {"coins": 200}, "gives": {"fragments": 60}},
+	{"id": "chip_deal", "name": "Chip Deal", "desc": "Chips for the Trading market.", "cost": {"coins": 300}, "gives": {"chips": 350}},
+	{"id": "ticket_deal", "name": "Ticket Deal", "desc": "Gacha Tickets, cheaper than in the Exchange (150).", "cost": {"fragments": 120}, "gives": {"tickets": 3}},
+	{"id": "crystal_deal", "name": "Crystal Deal", "desc": "Turn Crystals into Aether Coins.", "cost": {"crystals": 2}, "gives": {"coins": 400}},
+	{"id": "coin_pack", "name": "Coin Pack", "desc": "Fragments into more Aether Coins than the Exchange gives (80).", "cost": {"fragments": 40}, "gives": {"coins": 100}},
+	{"id": "big_chip_deal", "name": "Big Chip Deal", "desc": "A big stack of Chips for the Trading market.", "cost": {"coins": 1000}, "gives": {"chips": 1200}},
+	{"id": "bulk_fragment_deal", "name": "Bulk Fragment Deal", "desc": "A large Fragment bundle, better than the Exchange.", "cost": {"coins": 800}, "gives": {"fragments": 260}},
+	{"id": "ten_pull_deal", "name": "Ten-Pull Deal", "desc": "Exactly the Gacha Tickets of one 10-pull (9).", "cost": {"fragments": 270}, "gives": {"tickets": 9}},
+	# Added to fund the Cards of the day (a King / legendary card costs 700 Fragments, an epic one 210-280): more Fragment sources, and sinks for Chips and Crystals.
+	{"id": "mega_fragment_deal", "name": "Mega Fragment Deal", "desc": "The biggest Fragment bundle, for the pricey Cards of the day.", "cost": {"coins": 1500}, "gives": {"fragments": 560}},
+	{"id": "chip_fragment_deal", "name": "Chip Cash-In", "desc": "Spare Chips into Fragments (the Exchange has no such route).", "cost": {"chips": 500}, "gives": {"fragments": 100}},
+	{"id": "crystal_fragment_deal", "name": "Crystal Shards", "desc": "A Crystal broken into Fragments.", "cost": {"crystals": 1}, "gives": {"fragments": 70}},
+	{"id": "crystal_ticket_deal", "name": "Crystal Tickets", "desc": "Crystals into Gacha Tickets, one for one.", "cost": {"crystals": 2}, "gives": {"tickets": 2}},
+	# Every resource trades with every other one (20 directions: coins / fragments / tickets / crystals / chips), see OFFER_VALUE and the shop test.
+	{"id": "coin_ticket_deal", "name": "Ticket Bundle", "desc": "Aether Coins into Gacha Tickets.", "cost": {"coins": 400}, "gives": {"tickets": 2}},
+	{"id": "coin_crystal_deal", "name": "Crystal Pack", "desc": "Aether Coins into a Crystal.", "cost": {"coins": 1000}, "gives": {"crystals": 1}},
+	{"id": "fragment_crystal_deal", "name": "Crystal Forge", "desc": "Fragments into a Crystal.", "cost": {"fragments": 150}, "gives": {"crystals": 1}},
+	{"id": "fragment_chip_deal", "name": "Chip Trade", "desc": "Fragments into Chips for the Trading market.", "cost": {"fragments": 100}, "gives": {"chips": 300}},
+	{"id": "ticket_coin_deal", "name": "Ticket Sale", "desc": "Gacha Tickets into Aether Coins.", "cost": {"tickets": 2}, "gives": {"coins": 140}},
+	{"id": "ticket_fragment_deal", "name": "Ticket Shards", "desc": "Gacha Tickets into Fragments.", "cost": {"tickets": 2}, "gives": {"fragments": 55}},
+	{"id": "ticket_crystal_deal", "name": "Ticket Crystal", "desc": "Gacha Tickets into a Crystal.", "cost": {"tickets": 3}, "gives": {"crystals": 1}},
+	{"id": "ticket_chip_deal", "name": "Ticket Chips", "desc": "Gacha Tickets into Chips.", "cost": {"tickets": 2}, "gives": {"chips": 180}},
+	{"id": "crystal_chip_deal", "name": "Crystal Chips", "desc": "A Crystal into Chips.", "cost": {"crystals": 1}, "gives": {"chips": 250}},
+	{"id": "chip_coin_deal", "name": "Chip Cash-Out", "desc": "Chips into Aether Coins, a little above the Exchange (800).", "cost": {"chips": 1000}, "gives": {"coins": 820}},
+	{"id": "chip_ticket_deal", "name": "Chip Tickets", "desc": "Chips into Gacha Tickets.", "cost": {"chips": 500}, "gives": {"tickets": 2}},
+	{"id": "chip_crystal_deal", "name": "Chip Crystal", "desc": "Chips into a Crystal.", "cost": {"chips": 1200}, "gives": {"crystals": 1}},
+]
+## Reference worth of one unit of each resource, in coins. NO deal (and no Exchange pack) gives more worth than it takes, so no chain of
+## deals / exchanges can ever make money (checked in tests/shop_test.gd). Only the free Daily Gift is exempt.
+const OFFER_VALUE := {"coins": 1.0, "fragments": 2.6, "tickets": 75.0, "crystals": 210.0, "chips": 0.82}
+
+
+static func offer_spec(offer_id: String) -> Dictionary:
+	for o in OFFERS:
+		if String(o["id"]) == offer_id:
+			return o
+	return {}
+
+
+## Today's date key in local time ("2026-11-30"); the offers renew when it changes.
+static func offers_day_key() -> String:
+	return Time.get_date_string_from_system()
+
+
+## Seconds until local midnight (the next renewal).
+static func offers_seconds_left() -> int:
+	var t := Time.get_time_dict_from_system()
+	return 86400 - (int(t["hour"]) * 3600 + int(t["minute"]) * 60 + int(t["second"]))
+
+
+## The offer record of the save, renewed when the day changed (also repairs a save that has none).
+static func _offers_state() -> Dictionary:
+	var shop: Dictionary = SaveManager.data["shop"]
+	if not (shop.get("offers") is Dictionary):
+		shop["offers"] = {"day": "", "bought": []}
+	var st: Dictionary = shop["offers"]
+	if String(st.get("day", "")) != offers_day_key() or not (st.get("bought") is Array):
+		st["day"] = offers_day_key()
+		st["bought"] = []
+		st["cards"] = {}
+		st["picks"] = []
+	if not (st.get("cards") is Dictionary):
+		st["cards"] = {}
+	if not (st.get("picks") is Array):
+		st["picks"] = []
+	return st
+
+
+## Only this many of the OFFERS are on sale each day: ONE free gift (a different kind on different days) plus DAILY_OFFER_COUNT - 1 random
+## paid deals (all picked from the date, the same ones all day, renewed at local midnight).
+const DAILY_OFFER_COUNT := 5
+
+
+static func offer_is_free(o: Dictionary) -> bool:
+	return (o["cost"] as Dictionary).is_empty()
+
+
+## The ids of the deals on sale on one day: one free gift (drawn by weight) plus DAILY_OFFER_COUNT - 1 different paid deals, shuffled with a
+## generator seeded from the date, in OFFERS order.
+static func pick_daily_offer_ids(day_key: String) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ("%s|offers" % day_key).hash()
+	var order: Array = []
+	var gifts: Array = []
+	for i in OFFERS.size():
+		if offer_is_free(OFFERS[i]):
+			gifts.append(i)
+		else:
+			order.append(i)
+	for i in range(order.size() - 1, 0, -1):  # Fisher-Yates
+		var j := rng.randi_range(0, i)
+		var t = order[i]
+		order[i] = order[j]
+		order[j] = t
+	var chosen: Array = order.slice(0, mini(DAILY_OFFER_COUNT - 1, order.size()))
+	if not gifts.is_empty():  # the gift of the day: a weighted draw
+		var total := 0
+		for g in gifts:
+			total += int(OFFERS[g].get("weight", 1))
+		var roll := rng.randi_range(0, total - 1)
+		for g in gifts:
+			roll -= int(OFFERS[g].get("weight", 1))
+			if roll < 0:
+				chosen.append(g)
+				break
+	chosen.sort()
+	var ids: Array = []
+	for idx in chosen:
+		ids.append(String(OFFERS[int(idx)]["id"]))
+	return ids
+
+
+## Today's deals (ids). Kept in the save for the whole day, and picked again if the stored list is not a valid one (a damaged save).
+static func daily_offer_ids() -> Array:
+	var st := _offers_state()
+	var picks: Array = st["picks"]
+	var valid := picks.size() == mini(DAILY_OFFER_COUNT, OFFERS.size())
+	var seen := {}
+	var free_count := 0
+	for id in picks:
+		var spec := offer_spec(String(id))
+		if spec.is_empty() or seen.has(String(id)):
+			valid = false
+		elif offer_is_free(spec):
+			free_count += 1
+		seen[String(id)] = true
+	if free_count != 1:  # exactly one free gift a day
+		valid = false
+	if not valid:
+		picks = pick_daily_offer_ids(offers_day_key())
+		st["picks"] = picks
+	return picks
+
+
+## Today's deals (the OFFERS entries, in OFFERS order).
+static func daily_offers() -> Array:
+	var out: Array = []
+	for id in daily_offer_ids():
+		out.append(offer_spec(String(id)))
+	return out
+
+
+static func offer_taken(offer_id: String) -> bool:
+	return (_offers_state()["bought"] as Array).has(offer_id)
+
+
+## Whether the player can pay the offer's price (ignores whether it was already taken).
+static func offer_affordable(offer_id: String) -> bool:
+	var o := offer_spec(offer_id)
+	if o.is_empty():
+		return false
+	for cur in (o["cost"] as Dictionary):
+		if SaveManager.currency(String(cur)) < int(o["cost"][cur]):
+			return false
+	return true
+
+
+## Takes the offer. Returns "" on success or the reason it failed (nothing is paid then).
+static func take_offer(offer_id: String) -> String:
+	var o := offer_spec(offer_id)
+	if o.is_empty():
+		return "Unknown offer."
+	if not daily_offer_ids().has(offer_id):
+		return "Not on offer today."
+	if offer_taken(offer_id):
+		return "Already taken today. Come back tomorrow."
+	for cur in (o["cost"] as Dictionary):
+		if SaveManager.currency(String(cur)) < int(o["cost"][cur]):
+			return "Not enough %s." % String(CURRENCY_NAMES[String(cur)])
+	for cur in (o["cost"] as Dictionary):
+		SaveManager.spend_currency(String(cur), int(o["cost"][cur]))
+	for cur in (o["gives"] as Dictionary):
+		SaveManager.add_currency(String(cur), int(o["gives"][cur]))
+	(_offers_state()["bought"] as Array).append(offer_id)
+	SaveManager.save_game()
+	return ""
+
+
+## "200 Aether Coins" / "Free" and "60 Fragments + 5 ..." lines of one side of an offer.
+static func offer_side_text(side: Dictionary) -> String:
+	if side.is_empty():
+		return "Free"
+	var parts: Array = []
+	for cur in side:
+		var nm := String(CURRENCY_NAMES[String(cur)])
+		if int(side[cur]) == 1 and nm == "Crystals":
+			nm = "Crystal"  # singular: "1 Crystal", not "1 Crystals"
+		parts.append("%d %s" % [int(side[cur]), nm])
+	return " + ".join(parts)
+
+
+# ------------------------------------------------------------------ Card offers: one unit, one Support and one King card of the day
+
+## Besides the currency deals, the Offers tab features one card per kind each day (unit / Support / King), paid with Fragments at a discount
+## on the normal Exchange price (see fragment_price). Each one can be taken once per day; the picks renew at local midnight with the other offers.
+const CARD_OFFER_KINDS: Array[String] = ["unit", "support", "king"]
+const CARD_OFFER_DISCOUNT := 0.7  # the card costs 70% of its Exchange price in Fragments
+
+
+## Offer id of a card slot ("card_unit" ...), the key used in the day's bought list.
+static func card_offer_id(kind: String) -> String:
+	return "card_" + kind
+
+
+## Cards of one kind that can be featured now: not owned yet (a King: below B3) and sold in the Shop.
+static func card_offer_candidates(kind: String) -> Array:
+	match kind:
+		"unit":
+			return shop_units("", true)
+		"support":
+			return locked_supports("all")
+		"king":
+			return shop_kings(true)
+	return []
+
+
+## Discounted Fragment price of a featured card (rounded to 5, at least 5).
+static func card_offer_price(card: Dictionary) -> int:
+	return maxi(5, int(round(float(fragment_price(card)) * CARD_OFFER_DISCOUNT / 5.0)) * 5)
+
+
+## True when the card can still be featured / taken: sold in the Shop, not owned (a King: below B3).
+static func _card_offer_valid(kind: String, card_id: String) -> bool:
+	for c in card_offer_candidates(kind):
+		if String(c["id"]) == card_id:
+			return true
+	return false
+
+
+## The featured card id of one kind today ("" when no card of that kind is left). Picked from the date, kept for the whole day
+## (also after it was bought), and picked again only if the card was meanwhile unlocked some other way and not taken.
+static func card_offer_pick(kind: String) -> String:
+	var st := _offers_state()
+	var picks: Dictionary = st["cards"]
+	var cur := String(picks.get(kind, ""))
+	if cur != "" and (offer_taken(card_offer_id(kind)) or _card_offer_valid(kind, cur)):
+		return cur
+	var pool := card_offer_candidates(kind)
+	if pool.is_empty():
+		picks.erase(kind)
+		return ""
+	var idx := ("%s|%s" % [offers_day_key(), kind]).hash() % pool.size()
+	picks[kind] = String(pool[idx]["id"])
+	return String(picks[kind])
+
+
+## Today's featured cards: kind -> card dictionary (a kind with nothing left to sell is missing).
+static func card_offers() -> Dictionary:
+	var out := {}
+	for kind in CARD_OFFER_KINDS:
+		var id := card_offer_pick(kind)
+		if id != "":
+			out[kind] = card_by_id(id)
+	return out
+
+
+static func card_offer_taken(kind: String) -> bool:
+	return offer_taken(card_offer_id(kind))
+
+
+static func card_offer_affordable(kind: String) -> bool:
+	var id := card_offer_pick(kind)
+	return id != "" and SaveManager.fragments() >= card_offer_price(card_by_id(id))
+
+
+## Takes the featured card of one kind: pays the discounted Fragments and gives the card (a King: +1 B level). Returns "" or the reason it failed.
+static func take_card_offer(kind: String) -> String:
+	if not CARD_OFFER_KINDS.has(kind):
+		return "Unknown offer."
+	var id := card_offer_pick(kind)
+	if id == "":
+		return "No card of this kind is left to offer."
+	if card_offer_taken(kind):
+		return "Already taken today. Come back tomorrow."
+	var card := card_by_id(id)
+	if not SaveManager.spend_fragments(card_offer_price(card)):
+		return "Not enough Fragments."
+	if is_king_card(card):
+		_give_king_copy(id)
+	else:
+		SaveManager.unlock_card(id)
+	(_offers_state()["bought"] as Array).append(card_offer_id(kind))
+	SaveManager.save_game()
+	return ""
+
+
 # ------------------------------------------------------------------ Exchange (penukaran)
 
 ## Currency exchanges: `from_n` of `from` become `to_n` of `to` per pack. Coins <-> chips and fragments <-> coins lose a little on the

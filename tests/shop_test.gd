@@ -377,7 +377,222 @@ func _ready() -> void:
 	check(TradeSystem.position("drak").is_empty() and TradeSystem.realized() == 0, "an old save without trading data is repaired")
 	SaveManager.data["trading"] = snap
 
+	# --- Offers (penawaran): daily deals, once per day each
+	SaveManager.data["shop"] = {"pity": 0, "pity_rare": 0, "pity_legendary": 0, "pulls": 0}  # an old save without offers data is repaired
+	SaveManager.data["wallet"] = {"coins": 1000, "fragments": 0, "tickets": 0, "crystals": 0, "chips": 0}
+	check(not ShopSystem.offer_taken("daily_gift") and ShopSystem.offers_seconds_left() > 0 and ShopSystem.offers_seconds_left() <= 86400, "offers: nothing taken yet, the renewal is within a day")
+	_pin(["daily_gift", "fragment_deal", "crystal_deal", "chip_deal", "coin_pack"])
+	check(ShopSystem.take_offer("daily_gift") == "" and SaveManager.currency("coins") == 1050 and SaveManager.currency("fragments") == 5, "offers: the free Daily Gift pays out")
+	check(ShopSystem.take_offer("daily_gift") != "" and SaveManager.currency("coins") == 1050, "offers: an offer cannot be taken twice in a day (nothing paid)")
+	check(ShopSystem.take_offer("fragment_deal") == "" and SaveManager.currency("coins") == 850 and SaveManager.currency("fragments") == 65, "offers: Fragment Deal costs 200 coins and gives 60 fragments")
+	check(ShopSystem.take_offer("crystal_deal") != "" and SaveManager.currency("coins") == 850 and SaveManager.currency("crystals") == 0, "offers: a deal that cannot be paid changes nothing")
+	check(not ShopSystem.offer_affordable("crystal_deal") and ShopSystem.offer_affordable("chip_deal"), "offers: affordability follows the wallet")
+	check(ShopSystem.take_offer("nope") == "Unknown offer.", "offers: unknown id is refused")
+	SaveManager.data["shop"]["offers"]["day"] = "1999-01-01"  # yesterday's record: the day changed, every offer is back
+	check(not ShopSystem.offer_taken("daily_gift"), "offers: the list renews when the day changes")
+	check((ShopSystem._offers_state()["picks"] as Array).is_empty(), "offers: a new day clears yesterday's picks")
+	_pin(["daily_gift"])
+	check(ShopSystem.take_offer("daily_gift") == "", "offers: a new day's deal can be taken again")
+	var loop_ok := true  # the Exchange round trip of every deal that gives a currency back never ends richer
+	for o in ShopSystem.OFFERS:
+		if (o["cost"] as Dictionary).has("coins") and (o["gives"] as Dictionary).has("fragments"):
+			loop_ok = loop_ok and int(o["gives"]["fragments"]) / 10 * 20 <= int(o["cost"]["coins"])
+		if (o["cost"] as Dictionary).has("coins") and (o["gives"] as Dictionary).has("chips"):
+			loop_ok = loop_ok and int(o["gives"]["chips"]) / 100 * 80 <= int(o["cost"]["coins"])
+	check(loop_ok, "offers: coins > fragments/chips > coins through the Exchange never makes money")
+	check(ShopSystem.OFFERS.size() == 30, "offers: thirty deals (24 paid ones and 6 free gifts)")
+	# Only DAILY_OFFER_COUNT random deals are on sale each day
+	check(ShopSystem.DAILY_OFFER_COUNT == 5 and ShopSystem.daily_offer_ids().size() == 5 and ShopSystem.daily_offers().size() == 5, "offers: five deals are on sale today")
+	var today_ids: Array = ShopSystem.daily_offer_ids()
+	var uniq := {}
+	for tid in today_ids:
+		uniq[String(tid)] = true
+		check(not ShopSystem.offer_spec(String(tid)).is_empty(), "offers: today's deal %s exists" % tid)
+	check(uniq.size() == 5, "offers: today's five deals are all different")
+	var free_today := 0
+	for tid in today_ids:
+		if ShopSystem.offer_is_free(ShopSystem.offer_spec(String(tid))):
+			free_today += 1
+	check(free_today == 1, "offers: exactly one free gift is on sale today")
+	check(ShopSystem.daily_offer_ids() == today_ids, "offers: the same five deals all day")
+	var off_id := ""
+	for o in ShopSystem.OFFERS:
+		if not today_ids.has(o["id"]):
+			off_id = String(o["id"])
+			break
+	var wallet_before: Dictionary = (SaveManager.data["wallet"] as Dictionary).duplicate()
+	check(ShopSystem.take_offer(off_id) == "Not on offer today." and SaveManager.data["wallet"] == wallet_before, "offers: a deal that is not one of today's five cannot be taken (nothing paid)")
+	check(ShopSystem.pick_daily_offer_ids("2027-03-14") == ShopSystem.pick_daily_offer_ids("2027-03-14"), "offers: a date always gives the same picks")
+	var sets := {}
+	var seen_all := {}
+	var gift_days := {}
+	for day in range(1, 366):
+		var key := "2027-%03d" % day
+		var picks: Array = ShopSystem.pick_daily_offer_ids(key)
+		var pu := {}
+		for pid in picks:
+			pu[String(pid)] = true
+			seen_all[String(pid)] = true
+		var nfree := 0
+		for fid in picks:
+			if ShopSystem.offer_is_free(ShopSystem.offer_spec(String(fid))):
+				nfree += 1
+				gift_days[String(fid)] = int(gift_days.get(String(fid), 0)) + 1
+		if picks.size() != 5 or pu.size() != 5 or nfree != 1:
+			sets["bad"] = true
+		sets[",".join(PackedStringArray(picks))] = true
+	check(not sets.has("bad") and sets.size() > 100, "offers: the 4 other picks differ from day to day (%d different sets in a year)" % sets.size())
+	check(seen_all.size() == ShopSystem.OFFERS.size(), "offers: every deal comes up some day of the year (%d of %d)" % [seen_all.size(), ShopSystem.OFFERS.size()])
+	check(gift_days.size() == 6 and int(gift_days.get("lucky_gift", 0)) > 0 and int(gift_days.get("lucky_gift", 0)) < int(gift_days.get("coin_gift", 0)), "offers: the free gift changes from day to day and the Lucky Gift is the rarest (%s)" % str(gift_days))
+	# every free gift pays out as written, and none is worth much (the Lucky Gift, one Crystal, is the exception)
+	var gift_wallet := {"daily_gift": {"coins": 50, "fragments": 5}, "coin_gift": {"coins": 100}, "fragment_gift": {"fragments": 25}, "chip_gift": {"chips": 100}, "ticket_gift": {"tickets": 1}, "lucky_gift": {"crystals": 1}}
+	for gid in gift_wallet:
+		SaveManager.data["wallet"] = {"coins": 0, "fragments": 0, "tickets": 0, "crystals": 0, "chips": 0}
+		SaveManager.data["shop"]["offers"]["bought"] = []
+		_pin([gid])
+		var worth := 0.0
+		var ok_gift := ShopSystem.take_offer(gid) == ""
+		for cur in (gift_wallet[gid] as Dictionary):
+			ok_gift = ok_gift and SaveManager.currency(String(cur)) == int(gift_wallet[gid][cur])
+			worth += float(gift_wallet[gid][cur]) * float(ShopSystem.OFFER_VALUE[cur])
+		check(ok_gift and worth <= (210.0 if gid == "lucky_gift" else 100.0), "offers: %s pays out its free gift (worth %.0f coins)" % [gid, worth])
+	SaveManager.data["shop"]["offers"]["picks"] = ["nope", "nope", "x", "y", "z"]  # a damaged save is repaired
+	check(ShopSystem.daily_offer_ids().size() == 5 and not ShopSystem.daily_offer_ids().has("nope"), "offers: damaged picks are replaced")
+	SaveManager.data["shop"]["offers"]["bought"] = []
+	_pin(["coin_pack", "big_chip_deal", "bulk_fragment_deal", "ten_pull_deal"])
+	SaveManager.data["wallet"] = {"coins": 2000, "fragments": 400, "tickets": 0, "crystals": 0, "chips": 0}
+	check(ShopSystem.take_offer("coin_pack") == "" and SaveManager.currency("fragments") == 360 and SaveManager.currency("coins") == 2100, "offers: Coin Pack costs 40 fragments and gives 100 coins")
+	check(ShopSystem.take_offer("big_chip_deal") == "" and SaveManager.currency("coins") == 1100 and SaveManager.currency("chips") == 1200, "offers: Big Chip Deal costs 1000 coins and gives 1200 chips")
+	check(ShopSystem.take_offer("bulk_fragment_deal") == "" and SaveManager.currency("coins") == 300 and SaveManager.currency("fragments") == 620, "offers: Bulk Fragment Deal costs 800 coins and gives 260 fragments")
+	check(ShopSystem.take_offer("ten_pull_deal") == "" and SaveManager.currency("fragments") == 350 and SaveManager.currency("tickets") == 9, "offers: Ten-Pull Deal costs 270 fragments and gives 9 tickets")
+	check(ShopSystem.take_offer("ten_pull_deal") != "" and SaveManager.currency("tickets") == 9, "offers: a new deal cannot be taken twice in a day")
+	var offer_ids := {}
+	for o in ShopSystem.OFFERS:
+		offer_ids[String(o["id"])] = true
+	check(offer_ids.size() == ShopSystem.OFFERS.size(), "offers: every deal has its own id")
+	# New resource deals (Fragments for the Cards of the day; sinks for Chips / Crystals)
+	SaveManager.data["shop"]["offers"]["bought"] = []
+	_pin(["mega_fragment_deal", "chip_fragment_deal", "crystal_fragment_deal", "crystal_ticket_deal"])
+	SaveManager.data["wallet"] = {"coins": 1500, "fragments": 0, "tickets": 0, "crystals": 3, "chips": 500}
+	check(ShopSystem.take_offer("mega_fragment_deal") == "" and SaveManager.currency("coins") == 0 and SaveManager.currency("fragments") == 560, "offers: Mega Fragment Deal costs 1500 coins and gives 560 fragments")
+	check(ShopSystem.take_offer("chip_fragment_deal") == "" and SaveManager.currency("chips") == 0 and SaveManager.currency("fragments") == 660, "offers: Chip Cash-In costs 500 chips and gives 100 fragments")
+	check(ShopSystem.take_offer("crystal_fragment_deal") == "" and SaveManager.currency("crystals") == 2 and SaveManager.currency("fragments") == 730, "offers: Crystal Shards costs 1 crystal and gives 70 fragments")
+	check(ShopSystem.take_offer("crystal_ticket_deal") == "" and SaveManager.currency("crystals") == 0 and SaveManager.currency("tickets") == 2, "offers: Crystal Tickets costs 2 crystals and gives 2 tickets")
+	var king_price := ShopSystem.card_offer_price({"rarity": "legendary", "chess": "king", "is_king": true})
+	var best_frag := 0  # Fragments the daily deals can give in one day with coins alone (Daily Gift + the three coin > fragment deals)
+	for o in ShopSystem.OFFERS:
+		if (o["cost"] as Dictionary).is_empty() or ((o["cost"] as Dictionary).has("coins") and (o["gives"] as Dictionary).has("fragments")):
+			best_frag += int((o["gives"] as Dictionary).get("fragments", 0))
+	check(best_frag >= king_price, "offers: all the Fragment deals together could pay the King card of the day (%d >= %d)" % [best_frag, king_price])
+	var money_ok := true  # a deal that pays Fragments / Chips out of Chips / Fragments never closes a profitable loop back to coins
+	for o in ShopSystem.OFFERS:
+		if (o["cost"] as Dictionary).has("chips") and (o["gives"] as Dictionary).has("fragments"):
+			money_ok = money_ok and int(o["gives"]["fragments"]) * 2 < int(o["cost"]["chips"]) * 0.8 * 1.0 + 1.0
+	check(money_ok, "offers: chips > fragments > coins never beats the chip price")
+	# Every resource trades with every other one: all 20 directions are covered by a daily deal or an Exchange pack
+	var keys := ["coins", "fragments", "tickets", "crystals", "chips"]
+	var missing: Array = []
+	for a in keys:
+		for b in keys:
+			if a == b:
+				continue
+			var found := false
+			for o in ShopSystem.OFFERS:
+				if (o["cost"] as Dictionary).size() == 1 and (o["cost"] as Dictionary).has(a) and (o["gives"] as Dictionary).size() == 1 and (o["gives"] as Dictionary).has(b):
+					found = true
+			for e in ShopSystem.EXCHANGES:
+				if String(e["from"]) == a and String(e["to"]) == b:
+					found = true
+			if not found:
+				missing.append("%s>%s" % [a, b])
+	check(missing.is_empty(), "offers: every resource can be traded for every other one (missing: %s)" % ", ".join(missing))
+	# No deal and no Exchange pack gives more worth than it takes (reference worth OFFER_VALUE), so no loop ever makes money
+	var worth_ok := true
+	var bad: Array = []
+	var all_deals: Array = []
+	for o in ShopSystem.OFFERS:
+		if not (o["cost"] as Dictionary).is_empty():
+			all_deals.append([String(o["id"]), o["cost"], o["gives"]])
+	for e in ShopSystem.EXCHANGES:
+		all_deals.append([String(e["id"]), {String(e["from"]): int(e["from_n"])}, {String(e["to"]): int(e["to_n"])}])
+	for d in all_deals:
+		var worth_in := 0.0
+		var worth_out := 0.0
+		for c in (d[1] as Dictionary):
+			worth_in += float(d[1][c]) * float(ShopSystem.OFFER_VALUE[c])
+		for c in (d[2] as Dictionary):
+			worth_out += float(d[2][c]) * float(ShopSystem.OFFER_VALUE[c])
+		if worth_out > worth_in + 0.001:
+			worth_ok = false
+			bad.append(String(d[0]))
+	check(worth_ok, "offers: no deal / exchange gives more worth than it takes (%s)" % ", ".join(bad))
+	# The new trades pay out as written
+	SaveManager.data["shop"]["offers"]["bought"] = []
+	_pin(["coin_crystal_deal", "chip_coin_deal", "ticket_fragment_deal", "fragment_chip_deal"])
+	SaveManager.data["wallet"] = {"coins": 1400, "fragments": 250, "tickets": 5, "crystals": 0, "chips": 2200}
+	check(ShopSystem.take_offer("coin_crystal_deal") == "" and SaveManager.currency("coins") == 400 and SaveManager.currency("crystals") == 1, "offers: Crystal Pack costs 1000 coins and gives 1 crystal")
+	check(ShopSystem.take_offer("chip_coin_deal") == "" and SaveManager.currency("chips") == 1200 and SaveManager.currency("coins") == 1220, "offers: Chip Cash-Out costs 1000 chips and gives 820 coins")
+	check(ShopSystem.take_offer("ticket_fragment_deal") == "" and SaveManager.currency("tickets") == 3 and SaveManager.currency("fragments") == 305, "offers: Ticket Shards costs 2 tickets and gives 55 fragments")
+	check(ShopSystem.take_offer("fragment_chip_deal") == "" and SaveManager.currency("fragments") == 205 and SaveManager.currency("chips") == 1500, "offers: Chip Trade costs 100 fragments and gives 300 chips")
+
+	# --- Card offers: one unit / Support / King card a day, discounted Fragments, once per day each
+	SaveManager.data["shop"]["offers"] = {"day": "", "bought": [], "cards": {}}
+	SaveManager.data["wallet"] = {"coins": 0, "fragments": 5000, "tickets": 0, "crystals": 0, "chips": 0}
+	var picks := ShopSystem.card_offers()
+	check(picks.has("support"), "card offers: a Support card is featured today")
+	check(picks.has("unit") and picks.has("king"), "card offers: a unit card and a King card are featured today (the first continent is open)")
+	var again := ShopSystem.card_offers()
+	var same_day := true
+	for kind in picks:
+		same_day = same_day and String(picks[kind]["id"]) == String(again[kind]["id"])
+	check(same_day, "card offers: the picks stay the same all day")
+	var price_ok := true
+	for kind in picks:
+		var pc: Dictionary = picks[kind]
+		var cp := ShopSystem.card_offer_price(pc)
+		price_ok = price_ok and cp < ShopSystem.fragment_price(pc) and cp >= 5 and cp % 5 == 0
+	check(price_ok, "card offers: every featured card is cheaper than its Exchange price")
+	for kind in picks:
+		var cid := String(picks[kind]["id"])
+		var cprice := ShopSystem.card_offer_price(picks[kind])
+		var f_before := SaveManager.fragments()
+		var b_before := SaveManager.king_b(cid) if ShopSystem.is_king_card(picks[kind]) else 0
+		check(not ShopSystem.card_offer_taken(kind) and ShopSystem.card_offer_affordable(kind), "card offers: %s card can be taken" % kind)
+		check(ShopSystem.take_card_offer(kind) == "" and SaveManager.fragments() == f_before - cprice, "card offers: %s card costs its discounted price" % kind)
+		if ShopSystem.is_king_card(picks[kind]):
+			check(SaveManager.king_b(cid) == b_before + 1, "card offers: the King card adds one B level")
+		else:
+			check(SaveManager.owned_count(cid) > 0, "card offers: the %s card is unlocked" % kind)
+		check(ShopSystem.card_offer_taken(kind) and ShopSystem.take_card_offer(kind) != "" and SaveManager.fragments() == f_before - cprice, "card offers: the %s card cannot be taken twice (nothing paid)" % kind)
+		check(String(ShopSystem.card_offers()[kind]["id"]) == cid, "card offers: the %s card stays on display after it was taken" % kind)
+	SaveManager.data["shop"]["offers"] = {"day": "", "bought": [], "cards": {}}
+	SaveManager.data["wallet"]["fragments"] = 0
+	var broke := ShopSystem.card_offers()
+	check(ShopSystem.take_card_offer("support") == "Not enough Fragments." and SaveManager.owned_count(String(broke["support"]["id"])) == 0, "card offers: without enough Fragments nothing is paid or given")
+	check(ShopSystem.take_card_offer("nope") == "Unknown offer.", "card offers: an unknown kind is refused")
+	SaveManager.data["shop"]["offers"]["day"] = "1999-01-01"
+	check(not ShopSystem.card_offer_taken("support"), "card offers: the picks renew when the day changes")
+	SaveManager.data["shop"]["offers"] = {"day": "1999-01-01", "bought": ["card_support"], "cards": {"support": "x"}}
+	check(not ShopSystem.card_offer_taken("support") and (SaveManager.data["shop"]["offers"]["cards"] as Dictionary).is_empty(), "card offers: a new day clears yesterday's taken cards and picks")
+
 	SaveManager.data = saved
 	SaveManager.save_game()
 	print("SHOP TEST RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	get_tree().quit(failures)
+
+
+## Test helper: puts these deals (padded with other ones up to DAILY_OFFER_COUNT) on sale today, so a test can take exactly them.
+func _pin(ids: Array) -> void:
+	var st := ShopSystem._offers_state()
+	var picks: Array = ids.duplicate()
+	var has_free := false
+	for id in picks:
+		has_free = has_free or ShopSystem.offer_is_free(ShopSystem.offer_spec(String(id)))
+	if not has_free:
+		picks.append("daily_gift")  # exactly one free gift is on sale a day
+	for o in ShopSystem.OFFERS:
+		if picks.size() >= ShopSystem.DAILY_OFFER_COUNT:
+			break
+		if not picks.has(o["id"]) and not ShopSystem.offer_is_free(o):
+			picks.append(o["id"])
+	st["picks"] = picks
