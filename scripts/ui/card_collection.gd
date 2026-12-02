@@ -771,11 +771,8 @@ func _deck_errors() -> Array[String]:
 	return errors
 
 
+## The continent whose factions the Units filter shows: the one chosen in "Deck for:", also a locked one (its cards are listed locked).
 func _source_continent() -> String:
-	if not SaveManager.is_continent_unlocked(_deck_continent):  # editing the deck of a locked continent: show the cards you can actually use
-		for c in GameData.continents:
-			if c.get("playable", false) and SaveManager.is_continent_unlocked(String(c["id"])):
-				return String(c["id"])
 	return _deck_continent
 
 
@@ -894,11 +891,11 @@ func _new_grid(parent: Control, columns: int) -> GridContainer:
 	return g
 
 
-## Continents whose cards the Units pool offers: every open one (the deck's own continent first). A deck may mix continents (Seven Realms bond).
+## Continents whose cards the Units pool offers: the deck's own continent first (even a locked one) and every open one. A deck may mix continents (Seven Realms bond).
 func _pool_continent_ids() -> Array[String]:
 	var out: Array[String] = []
 	var first := _source_continent()
-	out.append(first)
+	out.append(first)  # also when it is still locked: its cards are shown locked so the faction chips always match the continent
 	for c in GameData.continents:
 		var cid := String(c["id"])
 		if cid != first and c.get("playable", false) and SaveManager.is_continent_unlocked(cid):
@@ -1045,6 +1042,9 @@ func _toggle_unit(id: String) -> void:
 		deck.unit_ids.erase(id)
 	elif AfkSystem.is_hired(id):
 		_say("That unit card is employed in Facilities. Dismiss it there to play it.")
+		return
+	elif not _faction_open(CardDatabase.get_unit(id)):
+		_say("That faction is still locked. Open its continent in Journey first.")
 		return
 	elif SaveManager.owned_count(id) < 1:
 		_say("That unit card is locked. Get it in the Shop (Card Gacha / Buy Card).")

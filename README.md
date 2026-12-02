@@ -56,7 +56,7 @@ Perubahan terbaru (safe area notch, judul menu di kiri bawah, START di kanan baw
 - Tes: `godot --headless --path . res://tests/shop_test.tscn` -> `SHOP TEST RESULT: PASS`; `ui_shop_smoke.tscn` -> `UI SHOP SMOKE: PASS`.
 
 ## Deck: pilihan benua
-- Tab Units di Deck tidak lagi punya pilihan benua: filternya hanya **faction** (All + faksi dari semua benua yang sudah terbuka). Deck benua mana yang diedit dipilih lewat dropdown **Deck for:** di header Card Hub (bukan di tab Units); kartu dari benua yang masih terkunci tetap terkunci.
+- Tab Units di Deck tidak punya pilihan benua sendiri: filternya hanya **faction**, dan chip faksinya **mengikuti dropdown "Deck for:"** di header Card Hub (4 faksi benua yang dipilih, termasuk benua yang masih terkunci). "All" menampilkan kartu benua yang dipilih lebih dulu lalu semua benua yang sudah terbuka. Kartu dari benua yang terkunci tampil terkunci (LOCKED) dan tidak bisa dimasukkan ke deck (pesan "That faction is still locked").
 
 ## UX geser (scroll)
 - Semua area scroll dibuat lewat `UiTheme.make_scroll()` yang sekarang mengembalikan `TouchScroll` (`scripts/ui/touch_scroll.gd`): kontrol Button / Panel / RichTextLabel di dalamnya otomatis `MOUSE_FILTER_PASS` (juga yang ditambahkan belakangan, mis. grid kartu yang dibangun ulang), jadi geseran yang dimulai di atas tombol atau kartu tetap men-scroll daftar (Deck, New Match, Shop, Settings, dialog, dll).

@@ -53,6 +53,12 @@ var energy_bar: ProgressBar
 var combo_label: Label
 var king_box: VBoxContainer  # King passive (buff) + manual active skill
 var king_btn: Button
+var king_head: Label  # compact King / Monster stat block (live HP + ATK), replaces the long passive / buff / monster texts
+var king_detail_btn: Button  # opens / closes the full passive, buff, monster and skill descriptions (closed by default: nothing to scroll)
+var king_detail: Label
+var _king_detail_open: bool = false
+var _support_detail_open: bool = false
+var _support_detail: Label
 var monster_btn: Button
 var summon_btn: Button
 var log_view: RichTextLabel
@@ -369,7 +375,9 @@ func _build_ui() -> void:
 		b.button_pressed = (s[1] == 1.0)
 		b.pressed.connect(func(): _set_speed(s[1]))
 		speeds.add_child(b)
-	battle_panel.add_child(UiTheme.make_label("King  %s" % CommanderSystem.star_info(commander_star), 16, UiTheme.COL_GOLD))
+	king_head = UiTheme.make_label("King  %s" % CommanderSystem.star_info(commander_star), 15, UiTheme.COL_GOLD)
+	king_head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	battle_panel.add_child(king_head)
 	king_box = VBoxContainer.new()
 	king_box.add_theme_constant_override("separation", 4)
 	battle_panel.add_child(king_box)
@@ -1086,6 +1094,7 @@ func _update_battle_ui() -> void:
 	battle_status.text = "You: %d units, HP %d\nEnemy: %d units, HP %d" % [engine.regulars_alive(0), engine.total_hp(0), engine.regulars_alive(1), engine.total_hp(1)]
 	_refresh_mission()
 	_refresh_king_btn()
+	_refresh_king_stats()
 	_refresh_energy()
 	grid.queue_redraw()
 
@@ -1104,7 +1113,7 @@ func _own_monster_id() -> String:
 	return (duel_context["human"] as PlayerState).monster_id
 
 
-## King panel: Passive (every continent), Buff (home continent only) and the active skill, cast by hand once the King is in the arena.
+## King panel (compact): names only + short skill buttons. The full Passive / Buff / Monster / skill texts sit behind the "Detail" button.
 func _rebuild_king() -> void:
 	for c in king_box.get_children():
 		king_box.remove_child(c)
@@ -1112,42 +1121,99 @@ func _rebuild_king() -> void:
 	king_btn = null
 	monster_btn = null
 	summon_btn = null
+	king_detail_btn = null
+	king_detail = null
 	var ch := GameData.get_champion(champion_id)
 	if ch.is_empty():
 		return
+	var names: Array = []
+	var full: Array = []
 	var kp: Dictionary = GameData.king_passives.get(champion_id, {})
 	if not kp.is_empty():
-		var ppl := UiTheme.make_label("Passive - %s: %s" % [kp["name"], kp["desc"]], 13, UiTheme.COL_GOLD)
-		ppl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		king_box.add_child(ppl)
+		names.append("Passive: %s" % kp["name"])
+		full.append("Passive - %s: %s" % [kp["name"], kp["desc"]])
 	var kb := CardDatabase.king_buff(champion_id, false)
 	if not kb.is_empty():
 		var home := not CardDatabase.king_buff(champion_id).is_empty()
-		var pl := UiTheme.make_label("Buff - %s: %s%s" % [kb["name"], kb["desc"], "" if home else " (inactive: foreign faction)"], 13, UiTheme.COL_GOLD if home else UiTheme.COL_MUTED)
-		pl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		king_box.add_child(pl)
+		names.append("Buff: %s%s" % [kb["name"], "" if home else " (off)"])
+		full.append("Buff - %s: %s%s" % [kb["name"], kb["desc"], "" if home else " (inactive: foreign faction)"])
 	var mid := _own_monster_id()
 	if mid != "":
-		var ml := UiTheme.make_label("Monster card - %s\nJoins your King when he enters Last Stand; its skill is cast by hand below." % MonsterSystem.summary(mid, _own_monster_star()), 13, UiTheme.COL_GOLD)
-		ml.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		king_box.add_child(ml)
-	summon_btn = UiTheme.make_button("", 56)
+		var mn := String(GameData.get_monster(mid).get("name", mid))
+		names.append("Monster: %s" % mn)
+		full.append("Monster card - %s\nJoins your King when he enters Last Stand; its skill is cast by hand." % MonsterSystem.summary(mid, _own_monster_star()))
+	if not full.is_empty():
+		var nl := UiTheme.make_label("\n".join(names), 13, UiTheme.COL_GOLD)
+		nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		king_box.add_child(nl)
+		king_detail_btn = _make_detail_btn()
+		king_detail_btn.pressed.connect(_on_king_detail)
+		king_box.add_child(king_detail_btn)
+		king_detail = UiTheme.make_label("\n\n".join(full), 12, UiTheme.COL_MUTED)
+		king_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		king_box.add_child(king_detail)
+		_apply_king_detail()
+	summon_btn = UiTheme.make_button("", 52)
 	summon_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	summon_btn.add_theme_font_size_override("font_size", 14)
 	summon_btn.pressed.connect(_on_summon_king)
 	king_box.add_child(summon_btn)
-	king_btn = UiTheme.make_button("", 64)
+	king_btn = UiTheme.make_button("", 52)
 	king_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	king_btn.add_theme_font_size_override("font_size", 14)
 	king_btn.pressed.connect(_on_king_skill)
 	king_box.add_child(king_btn)
 	if mid != "":  # the Monster card has its own active skill, cast like the King skill
-		monster_btn = UiTheme.make_button("", 64)
+		monster_btn = UiTheme.make_button("", 52)
 		monster_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		monster_btn.add_theme_font_size_override("font_size", 14)
 		monster_btn.pressed.connect(_on_monster_skill)
 		king_box.add_child(monster_btn)
 	_refresh_king_btn()
+	_refresh_king_stats()
+
+
+## Quiet "Detail" toggle: flat, small, muted text (not a main action button), but still a 36 px tap target.
+func _make_detail_btn() -> Button:
+	var b := UiTheme.make_button("", 36)
+	b.custom_minimum_size.y = 36
+	b.flat = true
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_font_size_override("font_size", 12)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, UiTheme.COL_MUTED)
+	return b
+
+
+func _on_king_detail() -> void:
+	_king_detail_open = not _king_detail_open
+	_apply_king_detail()
+
+
+func _apply_king_detail() -> void:
+	if king_detail == null or king_detail_btn == null:
+		return
+	king_detail.visible = _king_detail_open
+	king_detail_btn.text = "Detail  \u25B2" if _king_detail_open else "Detail  \u25BC"
+
+
+## Live King (and allied Monster) HP / ATK under the King level line. Called every tick.
+func _refresh_king_stats() -> void:
+	if king_head == null or engine == null:
+		return
+	var t := "King  %s" % CommanderSystem.star_info(commander_star)
+	var k: BattleUnit = engine.kings[0]
+	if k != null:
+		var note := ""
+		if not k.alive:
+			note = "  (fallen)"
+		elif not bool(engine.king_entered[0]):
+			note = "  (waits for Last Stand)"
+		t += "\nHP %d/%d  ATK %d%s" % [maxi(0, k.hp), k.max_hp, k.base_atk, note]
+	var mu: BattleUnit = engine.monster_unit[0]
+	if mu != null:
+		t += "\nMonster HP %d/%d  ATK %d%s" % [maxi(0, mu.hp), mu.max_hp, mu.base_atk, "" if mu.alive else " (fallen)"]
+	king_head.text = t
 
 
 func _refresh_king_btn() -> void:
@@ -1156,20 +1222,23 @@ func _refresh_king_btn() -> void:
 	if summon_btn != null:
 		var cost := engine.king_summon_cost()
 		summon_btn.visible = not bool(engine.king_entered[0])
-		summon_btn.text = "[%d E] SUMMON KING now\n(skip waiting for Last Stand; %d/%d energy)" % [cost, int(engine.energy[0]), cost]
+		summon_btn.text = "[%d E] SUMMON KING now\n(energy %d/%d)" % [cost, int(engine.energy[0]), cost]
+		summon_btn.tooltip_text = "Skip waiting for Last Stand and bring the King in now."
 		summon_btn.disabled = not engine.can_summon_king(0)
 	var ch := GameData.get_champion(champion_id)
-	var base := "[%d E] %s - %s" % [engine.king_energy_cost(), ch.get("active_name", "King skill"), ch.get("active_desc", "")]
+	var sname := String(ch.get("active_name", "King skill"))
+	var base := "[%d E] %s" % [engine.king_energy_cost(), sname]
+	king_btn.tooltip_text = "%s - %s" % [sname, ch.get("active_desc", "")]
 	if bool(engine.king_skill_locked[0]):
-		king_btn.text = "%s\n(LOCKED: needs B2, a second copy of this King card)" % ch.get("active_name", "King skill")
+		king_btn.text = "%s\n(LOCKED: needs B2)" % sname
 	elif bool(engine.king_skill_used[0]):
-		king_btn.text = "%s (used)" % ch.get("active_name", "King skill")
+		king_btn.text = "%s (used)" % sname
 	elif not bool(engine.king_entered[0]):
-		king_btn.text = "%s\n(available once the King enters in Last Stand)" % base
+		king_btn.text = "%s\n(after Last Stand)" % base
 	elif int(engine.energy[0]) < engine.king_energy_cost():
-		king_btn.text = "%s\n(not enough energy: %d/%d)" % [base, int(engine.energy[0]), engine.king_energy_cost()]
+		king_btn.text = "%s\n(energy %d/%d)" % [base, int(engine.energy[0]), engine.king_energy_cost()]
 	else:
-		king_btn.text = "USE: %s" % base
+		king_btn.text = "USE %s" % base
 	king_btn.disabled = not engine.can_use_king_skill(0)
 	_refresh_monster_btn()
 
@@ -1179,17 +1248,19 @@ func _refresh_monster_btn() -> void:
 		return
 	var m := GameData.get_monster(_own_monster_id())
 	var cost := engine.monster_energy_cost()
-	var base := "[%d E] %s - %s" % [cost, m.get("active_name", "Monster skill"), m.get("active_desc", "")]
+	var sname := String(m.get("active_name", "Monster skill"))
+	var base := "[%d E] %s" % [cost, sname]
+	monster_btn.tooltip_text = "%s - %s" % [sname, m.get("active_desc", "")]
 	if bool(engine.monster_skill_used[0]):
-		monster_btn.text = "%s (used)" % m.get("active_name", "Monster skill")
+		monster_btn.text = "%s (used)" % sname
 	elif engine.monster_unit[0] == null:
-		monster_btn.text = "%s\n(available once the Monster joins the King)" % base
+		monster_btn.text = "%s\n(when Monster joins)" % base
 	elif engine.ally_monster(0) == null:
-		monster_btn.text = "%s\n(the Monster has fallen)" % base
+		monster_btn.text = "%s\n(Monster fallen)" % base
 	elif int(engine.energy[0]) < cost:
-		monster_btn.text = "%s\n(not enough energy: %d/%d)" % [base, int(engine.energy[0]), cost]
+		monster_btn.text = "%s\n(energy %d/%d)" % [base, int(engine.energy[0]), cost]
 	else:
-		monster_btn.text = "USE: %s" % base
+		monster_btn.text = "USE %s" % base
 	monster_btn.disabled = not engine.can_use_monster_skill(0)
 
 
@@ -1227,9 +1298,23 @@ func _rebuild_supports() -> void:
 	for c in support_box.get_children():
 		support_box.remove_child(c)
 		c.queue_free()
+	var texts: Array = []
+	var dbtn := _make_detail_btn()  # full Support descriptions behind a toggle (closed by default: no scrolling)
+	support_box.add_child(dbtn)
+	_support_detail = UiTheme.make_label("", 12, UiTheme.COL_MUTED)
+	_support_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	support_box.add_child(_support_detail)
+	var apply := func():
+		_support_detail.visible = _support_detail_open
+		dbtn.text = "Detail  \u25B2" if _support_detail_open else "Detail  \u25BC"
+	dbtn.pressed.connect(func():
+		_support_detail_open = not _support_detail_open
+		apply.call())
 	for id in deck.order_hand(hand):  # follows the Support slots of the Lineup tab
 		var s := CardDatabase.get_support(id)
-		var b := UiTheme.make_button("[%d E] %s - %s" % [engine.support_energy_cost(id), s["name"], s["description"]], 64)
+		texts.append("%s: %s" % [s["name"], s["description"]])
+		var b := UiTheme.make_button("[%d E] %s" % [engine.support_energy_cost(id), s["name"]], 52)
+		b.tooltip_text = String(s["description"])
 		b.set_meta("sid", id)
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.add_theme_font_size_override("font_size", 14)
@@ -1240,6 +1325,8 @@ func _rebuild_supports() -> void:
 		b.disabled = used or not ok or engine.finished or int(engine.energy[0]) < engine.support_energy_cost(id)
 		b.pressed.connect(_on_support.bind(id))
 		support_box.add_child(b)
+	_support_detail.text = "\n".join(texts)
+	apply.call()
 	_refresh_energy()
 
 
